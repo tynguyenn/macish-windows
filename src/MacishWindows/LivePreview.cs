@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+
+namespace MacishWindows;
+
+/// <summary>
+/// Reserves space for a live preview that Windows itself draws over this element.
+/// Because it's drawn on top, nothing in our UI can overlap it.
+/// </summary>
+public sealed class LivePreview : FrameworkElement
+{
+    public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(
+        nameof(Source), typeof(IntPtr), typeof(LivePreview),
+        new PropertyMetadata(IntPtr.Zero, (d, _) => ((LivePreview)d).Register()));
+
+    private const double CornerIconSize = 36;
+    private const double LoneIconSize = 52;
+    private const double IconInset = 6; // Gap between the icon and the screen edge.
+
+    public static readonly DependencyProperty EdgeProperty = DependencyProperty.Register(
+        nameof(Edge), typeof(SidebarSide), typeof(LivePreview),
+        new PropertyMetadata(SidebarSide.Left, (d, _) => ((LivePreview)d).Reposition()));
+
+    private static readonly List<LivePreview> Active = new();
+
+    private IntPtr _thumbnail;
+    private Native.RECT _lastRect;
+    private bool _lastVisible;
+
+    public LivePreview()
+    {
+        Loaded += (_, _) => { Active.Add(this); Register(); };
+        Unloaded += (_, _) => { Active.Remove(this); Unregister(); };
+        LayoutUpdated += (_, _) => Reposition();
+    }
+
+    public IntPtr Source
+    {
+        get => (IntPtr)GetValue(SourceProperty);
+        set => SetValue(SourceProperty, value);
+    }
+
+    /// <summary>The side of the screen that previews and icons line up against.</summary>
+    public SidebarSide Edge
+    {
+        get => (SidebarSide)GetValue(EdgeProperty);
+        set => SetValue(EdgeProperty, value);
+    }
+
+    /// <summary>Picks up source windows that were resized, minimized or restored.</summary>
+    public static void RepositionAll()
+    {
+        foreach (LivePreview preview in Active)
+            preview.Reposition();
+    }
+
+    private void Register()
+    {
+        Unregister();
+        if (!IsLoaded || Source == IntPtr.Zero || PresentationSource.FromVisual(this) is not HwndSource host)
+            return;
+        if (Native.DwmRegisterThumbnail(host.Handle, Source, out _thumbnail) != 0)
+            _thumbnail = IntPtr.Zero;
+        Reposition();
+    }
+
+    private void Unregister()
+    {
+        if (_thumbnail != IntPtr.Zero)
+            Native.DwmUnregisterThumbnail(_thumbnail);
+        _thumbnail = IntPtr.Zero;
+        _lastRect = default;
+        _lastVisible = false;
+    }
+
+    private void Reposition()
+    {
+        if (_thumbnail == IntPtr.Zero || PresentationSource.FromVisual(this) is not HwndSource host)
+            return;
+
+        if (ActualWidth <= 0 || ActualHeight <= 0)
+            return;
+
+        var toPixels = host.CompositionTarget.TransformToDevice;
+        Rect area = TransformToAncestor(host.RootVisual).TransformBounds(new Rect(RenderSize));
+        double cardScale = area.Height / ActualHeight;
+        area.Transform(toPixels);
+
+        // Minimized windows have no picture, so they get just an icon.
+        bool visible = Native.DwmQueryThumbnailSourceSize(_thumbnail, out Native.SIZE size) == 0
+            && size.Width > 0 && size.Height > 0 && !Native.IsIconic(Source);
+
+        Native.RECT rect = _lastRect;
+        if (visible)
+        {
+            double scale = Math.Min(area.Width / size.Width, area.Height / size.Height);
+            double width = size.Width * scale, height = size.Height * scale;
+            rect.Left = (int)Math.Round(Edge == SidebarSide.Left ? area.Left : area.Right - width);
+            rect.Top = (int)Math.Round(area.Y + (area.Height - height) / 2);
+            rect.Right = rect.Left + (int)Math.Round(width);
+            rect.Bottom = rect.Top + (int)Math.Round(height);
+        }
+        PlaceIcon(visible, rect, area, cardScale, host.CompositionTarget.TransformFromDevice);
+        if (visible == _lastVisible && rect.Equals(_lastRect))
+            return;
+        _lastVisible = visible;
+        _lastRect = rect;
+
+        var properties = new Native.THUMBNAIL_PROPERTIES
+        {
+            Flags = Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE,
+            Destination = rect,
+            Visible = visible,
+        };
+        Native.DwmUpdateThumbnailProperties(_thumbnail, ref properties);
+    }
+
+    /// <summary>At the screen edge: over the preview's bottom corner, or larger and centered when there is no preview.</summary>
+    private void PlaceIcon(bool hasPreview, Native.RECT preview, Rect area, double cardScale, Matrix fromPixels)
+    {
+        if (DataContext is not WindowItem item)
+            return;
+        double size = (hasPreview ? CornerIconSize : LoneIconSize) * cardScale;
+        double inset = IconInset * cardScale;
+        area.Transform(fromPixels);
+
+        double x = Edge == SidebarSide.Left ? area.Left + inset : area.Right - inset - size;
+        double y = hasPreview
+            ? preview.Bottom * fromPixels.M22 - size * 0.7 // Mostly over the preview, sticking out a little.
+            : area.Top + (area.Height - size) / 2;
+        item.IconBounds = new Rect(x, y, size, size);
+    }
+}

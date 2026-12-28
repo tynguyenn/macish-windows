@@ -2,6 +2,19 @@
 
 Small tweaks that make Windows 11 feel more like a Mac.
 
+## The sidebar app
+
+A Stage Manager style sidebar for the main monitor, written in C# (WPF). It's an early version.
+
+- Shows live previews of the windows you aren't using. Click one to bring it forward.
+- Hides when a window covers it. Touch the screen edge to bring it back.
+- Settings for side, card size, background, slide speed and starting with Windows. Click the tray icon to open them.
+
+To build and run it, install the [.NET 10 SDK](https://dotnet.microsoft.com/download), then:
+
+```powershell
+dotnet run -c Release --project src/MacishWindows
+```
 ## What `monitors.ahk` does
 
 - **Places windows for you.** Drag an app from the main monitor to another one and it moves to a preset spot and size.
