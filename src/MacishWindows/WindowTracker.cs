@@ -136,6 +136,13 @@ internal sealed class WindowTracker
         Activate(group);
     }
 
+    /// <summary>Lets go of a waiting group that is moving to another monitor. The sidebar there picks it up.</summary>
+    public void Release(WindowGroup group)
+    {
+        Waiting.Remove(group);
+        _tucked.ExceptWith(group.Windows);
+    }
+
     /// <summary>Takes one window out of its group and gives it its own card.</summary>
     /// <param name="bounds">Where the window should be when it comes back.</param>
     /// <param name="maximized">Whether it should come back maximized.</param>

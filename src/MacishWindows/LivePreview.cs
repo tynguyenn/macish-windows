@@ -91,7 +91,8 @@ public sealed class LivePreview : FrameworkElement
         area.Transform(toPixels);
 
         // Minimized windows still have a picture: how they looked before.
-        CardSlot slot = (DataContext as WindowItem)?.Slot ?? new CardSlot(0, 1, 0, 1);
+        var item = DataContext as WindowItem;
+        CardSlot slot = item?.Slot ?? new CardSlot(0, 1, 0, 1);
         bool visible = Native.DwmQueryThumbnailSourceSize(_thumbnail, out Native.SIZE size) == 0 && slot.PreviewDepth >= 0
             && size.Width > 0 && size.Height > 0;
 
@@ -109,6 +110,11 @@ public sealed class LivePreview : FrameworkElement
             rect.Bottom = rect.Top + (int)Math.Round(height);
         }
         PlaceIcon(slot, visible, rect, area, cardScale, host.CompositionTarget.TransformFromDevice);
+        if (item is not null)
+        {
+            item.PreviewBounds = rect;
+            visible &= !item.IsDragged;
+        }
         if (visible == _lastVisible && rect.Equals(_lastRect))
             return;
         _lastVisible = visible;

@@ -12,7 +12,7 @@ namespace MacishWindows;
 public sealed class WindowItem : INotifyPropertyChanged
 {
     private Rect _iconBounds;
-    private bool _isHovered;
+    private bool _isHovered, _isDragged;
 
     public WindowItem(IntPtr handle)
     {
@@ -29,6 +29,12 @@ public sealed class WindowItem : INotifyPropertyChanged
     public Rect IconBounds { get => _iconBounds; set => Set(ref _iconBounds, value); }
 
     public bool IsHovered { get => _isHovered; set => Set(ref _isHovered, value); }
+
+    /// <summary>While its copy follows the mouse, the card itself is left empty.</summary>
+    public bool IsDragged { get => _isDragged; set => Set(ref _isDragged, value); }
+
+    /// <summary>Where the preview is, in pixels from the sidebar's top left corner.</summary>
+    internal Native.RECT PreviewBounds { get; set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

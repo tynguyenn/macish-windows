@@ -65,6 +65,7 @@ internal static class Native
     public const uint GW_OWNER = 4;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const uint MONITOR_DEFAULTTONULL = 0;
+    public const int SW_SHOWNORMAL = 1;
     public const int SW_SHOWMAXIMIZED = 3;
     public const int SW_SHOWNOACTIVATE = 4;
     public const int SW_MINIMIZE = 6;
@@ -87,6 +88,8 @@ internal static class Native
     public const int DWMWA_CLOAKED = 14;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    public const int DWMWCP_ROUND = 2;
     public const int DWMSBT_NONE = 1;
     public const int DWMSBT_TRANSIENTWINDOW = 3; // acrylic
 
@@ -94,6 +97,7 @@ internal static class Native
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, EnumMonitorsProc callback, IntPtr lParam);
 
     public const int WPF_RESTORETOMAXIMIZED = 2;
+    [DllImport("user32.dll")] private static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT placement);
 
     public delegate void WinEventProc(IntPtr hook, uint message, IntPtr hwnd, int objectId, int childId, uint thread, uint time);
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc callback, uint process, uint thread, uint flags);
@@ -175,6 +179,35 @@ internal static class Native
         var placement = new WINDOWPLACEMENT { Length = Marshal.SizeOf<WINDOWPLACEMENT>() };
         GetWindowPlacement(hwnd, ref placement);
         return placement;
+    }
+
+    /// <summary>Un-minimizes a window straight into the given place on screen.</summary>
+    public static void OpenAt(IntPtr hwnd, RECT bounds)
+    {
+        if (IsHungAppWindow(hwnd))
+            return; // Waiting for a frozen app would freeze us too.
+
+        // Placements are measured from the corner of the work area, not of the screen.
+        MONITORINFO info = GetMonitorInfo(MonitorFromRect(ref bounds, MONITOR_DEFAULTTONEAREST));
+        int dx = info.Work.Left - info.Monitor.Left, dy = info.Work.Top - info.Monitor.Top;
+        WINDOWPLACEMENT placement = GetPlacement(hwnd);
+        placement.Flags = 0;
+        placement.ShowCmd = SW_SHOWNORMAL;
+        placement.NormalPosition = new RECT
+        {
+            Left = bounds.Left - dx, Top = bounds.Top - dy, Right = bounds.Right - dx, Bottom = bounds.Bottom - dy,
+        };
+        SetWindowPlacement(hwnd, ref placement);
+    }
+
+    /// <summary>
+    /// Makes a WPF window see-through without AllowsTransparency, which would rule out live previews.
+    /// </summary>
+    public static void MakeClear(System.Windows.Interop.HwndSource window)
+    {
+        window.CompositionTarget.BackgroundColor = System.Windows.Media.Colors.Transparent;
+        var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        DwmExtendFrameIntoClientArea(window.Handle, ref margins);
     }
 
     /// <summary>How to un-minimize a window without giving it focus, unless it was maximized.</summary>

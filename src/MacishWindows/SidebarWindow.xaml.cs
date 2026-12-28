@@ -98,10 +98,8 @@ public partial class SidebarWindow : Window
 
         // A see-through window. Live previews need a normal window, so AllowsTransparency isn't an option.
         HwndSource source = HwndSource.FromHwnd(_hwnd)!;
-        source.CompositionTarget.BackgroundColor = Colors.Transparent;
+        Native.MakeClear(source);
         source.AddHook(KeepGlassActive);
-        var margins = new Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-        Native.DwmExtendFrameIntoClientArea(_hwnd, ref margins);
         int dark = 1;
         Native.DwmSetWindowAttribute(_hwnd, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
         ApplyBackground();
@@ -337,7 +335,7 @@ public partial class SidebarWindow : Window
     {
         base.OnPreviewMouseLeftButtonDown(e);
         Native.GetCursorPos(out _dragStart);
-        _dragged = CardAt(e.GetPosition(this));
+        _dragged = CardAt(_dragStart);
     }
 
     protected override void OnPreviewMouseMove(MouseEventArgs e)
@@ -345,46 +343,106 @@ public partial class SidebarWindow : Window
         base.OnPreviewMouseMove(e);
         if (_dragged is null || e.LeftButton != MouseButtonState.Pressed)
             return;
-
         Native.GetCursorPos(out Native.POINT mouse);
-        if (_ghost is null)
-        {
-            if (Math.Abs(mouse.X - _dragStart.X) < DragThreshold && Math.Abs(mouse.Y - _dragStart.Y) < DragThreshold)
-                return;
-            _dragged.SetHovered(false);
-            _ghost = new DragGhost(_dragged.Windows.LastOrDefault()?.Icon);
-            _ghost.Show();
-        }
-        _ghost.MoveTo(mouse);
-
-        Card? target = CardAt(e.GetPosition(this));
-        foreach (Card card in _cards)
-            card.SetHovered(card == target && card != _dragged);
+        if (_ghost is null && Math.Abs(mouse.X - _dragStart.X) < DragThreshold && Math.Abs(mouse.Y - _dragStart.Y) < DragThreshold)
+            return;
+        ContinueDrag(mouse);
     }
 
     protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnPreviewMouseLeftButtonUp(e);
-        Card? dragged = _dragged;
-        bool wasDragging = _ghost is not null;
-        Card? target = CardAt(e.GetPosition(this));
-        EndDrag();
-        if (!wasDragging || dragged is null)
-            return; // A plain click.
-
+        if (_ghost is null)
+        {
+            _dragged = null; // A plain click.
+            return;
+        }
         e.Handled = true;
-        Mouse.Capture(null);
-
         Native.GetCursorPos(out Native.POINT mouse);
-        bool onThisMonitor = Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONULL) == _monitor;
-        bool overStrip = mouse.X >= _strip.Left && mouse.X < _strip.Right;
-        if (target is not null && target != dragged)
-            _tracker.Combine(dragged.Group, target.Group);
-        else if (onThisMonitor && !overStrip)
-            _tracker.AddToStage(dragged.Group);
+        FinishDrag(mouse);
+        Mouse.Capture(null);
+    }
+
+    private void ContinueDrag(Native.POINT mouse)
+    {
+        if (_dragged?.Windows.LastOrDefault() is not WindowItem front)
+            return;
+        if (_ghost is null)
+        {
+            Native.GetWindowRect(_hwnd, out Native.RECT origin);
+            Native.RECT card = front.PreviewBounds;
+            card.Left += origin.Left;
+            card.Right += origin.Left;
+            card.Top += origin.Top;
+            card.Bottom += origin.Top;
+            _ghost = new DragGhost(front.Handle, front.Icon, card, _dragStart, IsOverStrip);
+            _ghost.Show();
+            _dragged.SetHovered(false);
+            _dragged.SetDragged(true);
+            LivePreview.RepositionAll();
+        }
+
+        Card? target = CardAt(mouse);
+        foreach (Card card in _cards)
+            card.SetHovered(card == target && card != _dragged);
+    }
+
+    private void FinishDrag(Native.POINT mouse)
+    {
+        if (_dragged is not Card dragged || _ghost is not DragGhost ghost)
+            return;
+        Card? target = CardAt(mouse);
+        if (IsOverStrip(mouse))
+        {
+            EndDrag();
+            if (target is not null && target != dragged)
+                _tracker.Combine(dragged.Group, target.Group);
+        }
+        else
+        {
+            OpenDropped(dragged.Group, ghost, mouse);
+            _ghost = null; // It closes by itself, once the window is open.
+            ghost.CloseAfterDrop();
+            EndDrag();
+        }
         RefreshWindows();
     }
 
+    private void OpenDropped(WindowGroup group, DragGhost ghost, Native.POINT mouse)
+    {
+        if (group.Open.Count == 0)
+            return;
+        IntPtr front = group.Open[0];
+        Native.RECT bounds = ghost.GetDropBounds(mouse);
+
+        if (Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST) == _monitor)
+        {
+            // Maximized windows fill the screen wherever they're dropped.
+            if (Native.GetRestoreCommand(front) != Native.SW_RESTORE)
+                Native.OpenAt(front, bounds);
+            _tracker.AddToStage(group);
+            return;
+        }
+
+        _tracker.Release(group);
+        foreach (IntPtr hwnd in Enumerable.Reverse(group.Open))
+        {
+            // The rest of the group opens behind the first window, each a little further down.
+            int offset = 32 * group.Open.IndexOf(hwnd);
+            Native.RECT own = Native.GetPlacement(hwnd).NormalPosition;
+            Native.OpenAt(hwnd, new Native.RECT
+            {
+                Left = bounds.Left + offset,
+                Top = bounds.Top + offset,
+                Right = bounds.Left + offset + own.Width,
+                Bottom = bounds.Top + offset + own.Height,
+            });
+        }
+        Native.SetForegroundWindow(front);
+    }
+
+    private bool IsOverStrip(Native.POINT point) =>
+        point.X >= _strip.Left && point.X < _strip.Right && point.Y >= _strip.Top && point.Y < _strip.Bottom;
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
@@ -396,9 +454,8 @@ public partial class SidebarWindow : Window
     {
         IntPtr hwnd = _drags.Window;
         Native.GetCursorPos(out Native.POINT mouse);
-        bool overStrip = mouse.X >= _strip.Left && mouse.X < _strip.Right && mouse.Y >= _strip.Top && mouse.Y < _strip.Bottom;
         DropHint.Visibility = Visibility.Collapsed;
-        if (_slideTo == 0 || !overStrip || !_drags.IsMoving || !WindowTracker.IsAppWindow(hwnd))
+        if (_slideTo == 0 || !IsOverStrip(mouse) || !_drags.IsMoving || !WindowTracker.IsAppWindow(hwnd))
             return;
 
         Native.RECT bounds = _drags.StartBounds;
@@ -420,18 +477,20 @@ public partial class SidebarWindow : Window
 
     private void EndDrag()
     {
-        _dragged = null;
-        if (_ghost is null)
+        if (_dragged is null)
             return;
-        _ghost.Close();
+        _dragged.SetDragged(false);
+        _dragged = null;
+        _ghost?.Close();
         _ghost = null;
+        LivePreview.RepositionAll();
         foreach (Card card in _cards)
             card.SetHovered(false);
     }
 
-    private Card? CardAt(Point point)
+    private Card? CardAt(Native.POINT mouse)
     {
-        var element = InputHitTest(point) as DependencyObject;
+        var element = InputHitTest(PointFromScreen(new Point(mouse.X, mouse.Y))) as DependencyObject;
         while (element is not null and not System.Windows.Controls.Button)
             element = VisualTreeHelper.GetParent(element);
         return (element as FrameworkElement)?.DataContext as Card;

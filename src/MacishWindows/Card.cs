@@ -29,6 +29,12 @@ public sealed class Card : INotifyPropertyChanged
             item.IsHovered = hovered;
     }
 
+    public void SetDragged(bool dragged)
+    {
+        foreach (WindowItem item in Windows)
+            item.IsDragged = dragged;
+    }
+
     internal void Update()
     {
         List<IntPtr> wanted = Enumerable.Reverse(Group.Open).ToList();
