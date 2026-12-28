@@ -8,8 +8,8 @@ using System.Windows.Media;
 namespace MacishWindows;
 
 /// <summary>
-/// A live copy of a window that follows the mouse while its card is dragged. It's card-sized
-/// over the sidebar and grows to the window's own size elsewhere.
+/// A live copy of a window that follows the mouse, while its card is dragged out of a sidebar or
+/// the window is dragged into one. It's card-sized over the sidebar and full-sized elsewhere.
 /// </summary>
 internal sealed class DragGhost : Window
 {
@@ -18,22 +18,26 @@ internal sealed class DragGhost : Window
 
     private readonly IntPtr _source;
     private readonly Func<Native.POINT, bool> _isOverSidebar;
-    private readonly Native.RECT _card;
+    private readonly Native.SIZE _card;
     private readonly double _grabX, _grabY; // Where the mouse holds the window, from 0 to 1.
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private IntPtr _hwnd, _thumbnail;
     private Native.SIZE _fullSize;
     private double _growth; // 0 = card-sized, 1 = full size.
-    private bool _dropped;
+    private bool _dropped, _painted;
 
-    /// <param name="card">Where the window's preview is on screen.</param>
-    public DragGhost(IntPtr source, ImageSource? icon, Native.RECT card, Native.POINT mouse, Func<Native.POINT, bool> isOverSidebar)
+    /// <param name="card">How big the copy is over the sidebar.</param>
+    /// <param name="held">Where the window or its preview is on screen now.</param>
+    /// <param name="startsFullSize">Whether it starts as the window itself, not as a card.</param>
+    public DragGhost(IntPtr source, ImageSource? icon, Native.SIZE card, Native.RECT held, Native.POINT mouse,
+        bool startsFullSize, Func<Native.POINT, bool> isOverSidebar)
     {
         _source = source;
         _card = card;
         _isOverSidebar = isOverSidebar;
-        _grabX = Math.Clamp((mouse.X - card.Left) / (double)Math.Max(card.Width, 1), 0, 1);
-        _grabY = Math.Clamp((mouse.Y - card.Top) / (double)Math.Max(card.Height, 1), 0, 1);
+        _growth = startsFullSize ? 1 : 0;
+        _grabX = Math.Clamp((mouse.X - held.Left) / (double)Math.Max(held.Width, 1), 0, 1);
+        _grabY = Math.Clamp((mouse.Y - held.Top) / (double)Math.Max(held.Height, 1), 0, 1);
 
         Title = "macish-windows drag";
         WindowStyle = WindowStyle.None;
@@ -46,6 +50,12 @@ internal sealed class DragGhost : Window
         Width = Height = 100;
         Content = new Image { Source = icon, MaxWidth = 64, MaxHeight = 64 }; // Only seen if there's no live copy.
     }
+
+    /// <summary>Raised once the copy is on screen.</summary>
+    public event Action? Shown;
+
+    /// <summary>Raised when the copy is away from the sidebar and has its full size.</summary>
+    public event Action? FullSize;
 
     /// <summary>
     /// Where the window should open if dropped now, so that it lands exactly under its copy.
@@ -96,9 +106,9 @@ internal sealed class DragGhost : Window
             || Native.DwmQueryThumbnailSourceSize(_thumbnail, out _fullSize) != 0
             || _fullSize.Width <= 0 || _fullSize.Height <= 0)
         {
-            _fullSize = new Native.SIZE { Width = _card.Width, Height = _card.Height };
+            _fullSize = _card;
         }
-        else if (Native.GetRestoreCommand(_source) == Native.SW_RESTORE)
+        else if (Native.IsIconic(_source) && Native.GetRestoreCommand(_source) == Native.SW_RESTORE)
         {
             _fullSize.Width = (int)(_fullSize.Width * MaximizedScale);
             _fullSize.Height = (int)(_fullSize.Height * MaximizedScale);
@@ -122,21 +132,31 @@ internal sealed class DragGhost : Window
             return;
 
         Native.GetCursorPos(out Native.POINT mouse);
-        _growth = Math.Clamp(_growth + (_isOverSidebar(mouse) ? -step : step), 0, 1);
+        bool overSidebar = _isOverSidebar(mouse);
+        _growth = Math.Clamp(_growth + (overSidebar ? -step : step), 0, 1);
         double eased = _growth * _growth * (3 - 2 * _growth);
         int width = (int)Math.Round(_card.Width + (_fullSize.Width - _card.Width) * eased);
         int height = (int)Math.Round(_card.Height + (_fullSize.Height - _card.Height) * eased);
         int x = mouse.X - (int)Math.Round(_grabX * width), y = mouse.Y - (int)Math.Round(_grabY * height);
 
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, width, height, Native.SWP_NOACTIVATE);
-        if (_thumbnail == IntPtr.Zero)
-            return;
-        var properties = new Native.THUMBNAIL_PROPERTIES
+        if (_thumbnail != IntPtr.Zero)
         {
-            Flags = Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE,
-            Destination = new Native.RECT { Right = width, Bottom = height },
-            Visible = true,
-        };
-        Native.DwmUpdateThumbnailProperties(_thumbnail, ref properties);
+            var properties = new Native.THUMBNAIL_PROPERTIES
+            {
+                Flags = Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE,
+                Destination = new Native.RECT { Right = width, Bottom = height },
+                Visible = true,
+            };
+            Native.DwmUpdateThumbnailProperties(_thumbnail, ref properties);
+        }
+
+        if (!_painted)
+        {
+            _painted = true;
+            Shown?.Invoke();
+        }
+        if (_growth == 1 && !overSidebar)
+            FullSize?.Invoke();
     }
 }

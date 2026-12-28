@@ -20,6 +20,7 @@ public partial class SidebarWindow : Window
     private const double StripWidth = 186;
     private const int LingerMilliseconds = 900;   // Time to get back after the mouse slips off.
     private const int PreviewMilliseconds = 2500; // Shows the result of a settings change.
+    private const double PreviewWidth = 168, PreviewHeight = 104;
     private const int DragThreshold = 8;          // Pixels to move before a click becomes a drag.
     private const double CardHeight = 132; // One card with its padding, used to work out how many fit.
 
@@ -43,7 +44,9 @@ public partial class SidebarWindow : Window
     private bool _covered, _fullscreen;
     private Card? _dragged;
     private Native.POINT _dragStart;
-    private DragGhost? _ghost;   // Only exists during a drag.
+    private DragGhost? _ghost;   // Only exists while a card is dragged.
+    private DragGhost? _incoming; // Stands in for a window dragged over the sidebar.
+    private WindowVeil? _veil;    // Hides that window meanwhile.
     private bool _sliding, _moving;
     private double _shown;       // 0 = hidden, 1 = fully out.
     private double _slideFrom, _slideTo;
@@ -119,6 +122,7 @@ public partial class SidebarWindow : Window
         _mouseTimer.Stop();
         _settings.PropertyChanged -= OnSettingsChanged;
         _drags.Dropped -= OnWindowDropped;
+        EndIncoming();
         _tracker.RestoreAll();
     }
 
@@ -252,7 +256,12 @@ public partial class SidebarWindow : Window
         // An empty sidebar still has to come out when a window is dragged to it.
         bool windowDrag = _drags.IsMoving;
         bool hasUse = _cards.Count > 0 || (windowDrag && overStrip);
-        DropHint.Visibility = windowDrag && isOut && overStrip ? Visibility.Visible : Visibility.Collapsed;
+        bool canDrop = windowDrag && isOut && overStrip;
+        DropHint.Visibility = canDrop ? Visibility.Visible : Visibility.Collapsed;
+        if (canDrop && _incoming is null && WindowTracker.IsAppWindow(_drags.Window))
+            ShrinkIncoming(mouse);
+        else if (!windowDrag)
+            EndIncoming();
 
         bool show = _settings.SidebarEnabled && hasUse && !_fullscreen
             && (_settings.AlwaysVisible || !_covered || now < _stayOutUntil);
@@ -375,7 +384,8 @@ public partial class SidebarWindow : Window
             card.Right += origin.Left;
             card.Top += origin.Top;
             card.Bottom += origin.Top;
-            _ghost = new DragGhost(front.Handle, front.Icon, card, _dragStart, IsOverStrip);
+            var size = new Native.SIZE { Width = card.Width, Height = card.Height };
+            _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, startsFullSize: false, IsOverStrip);
             _ghost.Show();
             _dragged.SetHovered(false);
             _dragged.SetDragged(true);
@@ -443,6 +453,7 @@ public partial class SidebarWindow : Window
 
     private bool IsOverStrip(Native.POINT point) =>
         point.X >= _strip.Left && point.X < _strip.Right && point.Y >= _strip.Top && point.Y < _strip.Bottom;
+
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
@@ -456,13 +467,55 @@ public partial class SidebarWindow : Window
         Native.GetCursorPos(out Native.POINT mouse);
         DropHint.Visibility = Visibility.Collapsed;
         if (_slideTo == 0 || !IsOverStrip(mouse) || !_drags.IsMoving || !WindowTracker.IsAppWindow(hwnd))
+        {
+            EndIncoming();
             return;
+        }
 
         Native.RECT bounds = _drags.StartBounds;
         if (_drags.StartMonitor != _monitor)
             CenterOnMonitor(ref bounds); // It came from another monitor, so it can't go back there.
         _tracker.SendToSidebar(hwnd, bounds, _drags.StartedMaximized);
         RefreshWindows();
+        EndIncoming(liftVeilLater: true);
+    }
+
+    /// <summary>
+    /// Swaps a window that's being dragged for a copy that shrinks to card size, to show it can be
+    /// dropped. The window itself can't be resized while its own app is busy moving it.
+    /// </summary>
+    private void ShrinkIncoming(Native.POINT mouse)
+    {
+        IntPtr hwnd = _drags.Window;
+        Native.RECT held = Native.GetVisibleBounds(hwnd);
+        if (held.Width <= 0 || held.Height <= 0)
+            return;
+        // The same fit as a card's preview.
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double fit = Math.Min(PreviewWidth / held.Width, PreviewHeight / held.Height) * CardScale * dpi;
+        var size = new Native.SIZE { Width = (int)Math.Round(held.Width * fit), Height = (int)Math.Round(held.Height * fit) };
+
+        _incoming = new DragGhost(hwnd, null, size, held, mouse, startsFullSize: true, IsOverStrip);
+        _incoming.Shown += () => _veil ??= WindowVeil.TryCreate(hwnd);
+        _incoming.FullSize += () => EndIncoming(); // Pulled away again, so the real window takes over.
+        _incoming.Show();
+    }
+
+    private async void EndIncoming(bool liftVeilLater = false)
+    {
+        if (_incoming is null)
+            return;
+        DragGhost ghost = _incoming;
+        WindowVeil? veil = _veil;
+        _incoming = null;
+        _veil = null;
+        if (liftVeilLater)
+        {
+            ghost.Close();
+            await System.Threading.Tasks.Task.Delay(400); // Stay hidden until the window has finished minimizing.
+        }
+        veil?.Dispose();
+        ghost.Close();
     }
 
     private void CenterOnMonitor(ref Native.RECT rect)
