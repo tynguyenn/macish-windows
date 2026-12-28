@@ -246,7 +246,8 @@ public partial class SidebarWindow : Window
         }
 
         int hidden = waiting.Count - wanted.Count;
-        MoreText.Text = hidden > 0 ? $"+{hidden} more" : "";
+        MoreText.Text = $"+{hidden} more";
+        MoreText.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     private void UpdateVisibility()
     {
