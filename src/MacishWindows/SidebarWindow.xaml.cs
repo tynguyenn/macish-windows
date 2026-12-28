@@ -37,7 +37,8 @@ public partial class SidebarWindow : Window
 
     private IntPtr _hwnd;
     private Native.RECT _screen; // The whole monitor.
-    private Native.RECT _strip;  // Where the sidebar sits when fully out.
+    private Native.RECT _strip;  // The full-height area where windows can be dropped.
+    private Native.RECT _box;    // The part with cards. Only this blocks clicks to what's underneath.
     private bool _edgeShared;    // Whether another monitor continues past that edge.
     private int _edgeWidth = 1;  // How close to the edge, in pixels, the mouse has to get.
     private long _stayOutUntil;  // Compared with Environment.TickCount64.
@@ -159,9 +160,10 @@ public partial class SidebarWindow : Window
             return; // Keep the cards still during a drag.
         UpdateScreen();
         _tracker.Refresh(OneGroupAtATime && _drags.Window == IntPtr.Zero); // Never put a window away mid-drag.
-        _covered = _tracker.IsCovered(_strip);
         _fullscreen = IsForegroundFullscreen();
         SyncCards();
+        FitToCards();
+        _covered = _tracker.IsCovered(_box);
         LivePreview.RepositionAll();
     }
 
@@ -193,7 +195,28 @@ public partial class SidebarWindow : Window
         _strip = strip;
         Strip.Width = StripWidth;
         Strip.LayoutTransform = new ScaleTransform(CardScale, CardScale);
+    }
+
+    /// <summary>Makes the window only as tall as its cards, so everything above and below stays clickable.</summary>
+    private void FitToCards()
+    {
+        double height = Math.Max(_cards.Count, 1) * CardHeight; // Room for one, in case a window is dropped here.
+        if (MoreText.Visibility == Visibility.Visible)
+        {
+            MoreText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            height += MoreText.DesiredSize.Height;
+        }
+        int pixels = (int)Math.Ceiling(height * CardScale * VisualTreeHelper.GetDpi(this).DpiScaleY);
+        pixels = Math.Min(pixels, _strip.Height);
+
+        Native.RECT box = _strip;
+        box.Top += (_strip.Height - pixels) / 2;
+        box.Bottom = box.Top + pixels;
+        if (box.Equals(_box))
+            return;
+        _box = box;
         MoveStrip();
+        UpdateLayout(); // Right away, or the cards would be out of place for a frame.
     }
 
     /// <summary>True for games and full-screen video, where the sidebar should stay away.</summary>
@@ -249,6 +272,7 @@ public partial class SidebarWindow : Window
         MoreText.Text = $"+{hidden} more";
         MoreText.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
     private void UpdateVisibility()
     {
         Native.GetCursorPos(out Native.POINT mouse);
@@ -257,14 +281,15 @@ public partial class SidebarWindow : Window
             ? mouse.X >= _strip.Left && mouse.X < _strip.Left + _edgeWidth
             : mouse.X < _strip.Right && mouse.X >= _strip.Right - _edgeWidth);
         bool overStrip = inRows && mouse.X >= _strip.Left && mouse.X < _strip.Right;
+        bool overCards = overStrip && mouse.Y >= _box.Top && mouse.Y < _box.Bottom;
         bool isOut = _slideTo > 0;
 
+        bool windowDrag = _drags.IsMoving;
         long now = Environment.TickCount64;
-        if (atEdge || (isOut && overStrip) || _ghost is not null)
+        if (atEdge || (isOut && (overCards || (windowDrag && overStrip))) || _ghost is not null)
             _stayOutUntil = Math.Max(_stayOutUntil, now + LingerMilliseconds);
 
         // An empty sidebar still has to come out when a window is dragged to it.
-        bool windowDrag = _drags.IsMoving;
         bool hasUse = _cards.Count > 0 || (windowDrag && overStrip);
         bool canDrop = windowDrag && isOut && overStrip;
         DropHint.Visibility = canDrop ? Visibility.Visible : Visibility.Collapsed;
@@ -318,9 +343,9 @@ public partial class SidebarWindow : Window
         else if (!_edgeShared)
             x = _strip.Left - (_strip.Width - visible);
         uint visibility = visible > 0 ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW;
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _strip.Top, width, _strip.Height, Native.SWP_NOACTIVATE | visibility);
+        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _box.Top, width, _box.Height, Native.SWP_NOACTIVATE | visibility);
         int offset = _settings.Side == SidebarSide.Left ? visible - _strip.Width : _strip.Width - visible;
-        _icons.Place(_strip, offset, visible > 0);
+        _icons.Place(_box, offset, visible > 0);
         _moving = false;
     }
 

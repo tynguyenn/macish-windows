@@ -18,17 +18,23 @@ public partial class IconLayer : Window
         Icons.ItemsSource = items;
     }
 
+    private const double Overhang = 14; // Room above and below for shadows and icons that grow.
+
     private IntPtr _hwnd;
 
     /// <summary>
-    /// Covers the sidebar's full area and slides the icons inside it, so they get cut off at its edges.
+    /// Covers the sidebar and slides the icons inside it, so they get cut off at its edges.
     /// Resizing a see-through window on every frame would be slow.
     /// </summary>
     internal void Place(Native.RECT strip, int offset, bool visible)
     {
         if (_hwnd == IntPtr.Zero)
             return;
-        Icons.RenderTransform = new TranslateTransform(offset / VisualTreeHelper.GetDpi(this).DpiScaleX, 0);
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        int overhang = (int)Math.Round(Overhang * dpi);
+        strip.Top -= overhang;
+        strip.Bottom += overhang;
+        Icons.RenderTransform = new TranslateTransform(offset / dpi, overhang / dpi);
 
         Native.GetWindowRect(_hwnd, out Native.RECT current);
         if (current.Equals(strip) && Native.IsWindowVisible(_hwnd) == visible)
