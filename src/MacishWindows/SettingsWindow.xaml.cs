@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -9,10 +11,23 @@ namespace MacishWindows;
 
 public partial class SettingsWindow : Window
 {
+    private readonly AppSettings _settings;
+
     public SettingsWindow(AppSettings settings)
     {
+        _settings = settings;
         InitializeComponent();
         DataContext = settings;
+        UpdateMonitors();
+    }
+
+    /// <summary>Redraws the map of monitors, after one was plugged in, removed or rearranged.</summary>
+    public void UpdateMonitors()
+    {
+        MonitorSettings? selected = (MonitorMap.SelectedItem as MonitorChoice)?.Settings;
+        List<MonitorChoice> monitors = MonitorChoice.FindAll(_settings);
+        MonitorMap.ItemsSource = monitors;
+        MonitorMap.SelectedItem = monitors.FirstOrDefault(monitor => monitor.Settings == selected) ?? monitors.FirstOrDefault();
     }
 
     protected override void OnSourceInitialized(EventArgs e)

@@ -12,19 +12,20 @@ using System.Windows.Threading;
 namespace MacishWindows;
 
 /// <summary>
-/// The strip on one side of a monitor. By default it stays out while nothing
+/// The strip along one edge of a monitor. By default it stays out while nothing
 /// covers it, and otherwise hides until the mouse touches that edge of the screen.
 /// </summary>
 public partial class SidebarWindow : Window
 {
-    private const double StripWidth = 186;
+    private const double SideDepth = 186, BottomDepth = 122; // How far it reaches into the screen.
     private const int LingerMilliseconds = 900;   // Time to get back after the mouse slips off.
     private const int PreviewMilliseconds = 2500; // Shows the result of a settings change.
     private const double PreviewWidth = 168, PreviewHeight = 104;
     private const int DragThreshold = 8;          // Pixels to move before a click becomes a drag.
-    private const double CardHeight = 132; // One card with its padding, used to work out how many fit.
+    private const double CardHeight = 132, CardWidth = 196; // One card with its padding, in a column and in a row.
 
     private readonly AppSettings _settings;
+    private readonly MonitorSettings _mine; // For this sidebar's monitor.
     private readonly IconLayer _icons;
     private readonly IntPtr _monitor;
     private readonly WindowDragWatcher _drags;
@@ -36,10 +37,9 @@ public partial class SidebarWindow : Window
     private readonly Stopwatch _slideClock = new();
 
     private IntPtr _hwnd;
-    private Native.RECT _screen; // The whole monitor.
-    private Native.RECT _strip;  // The full-height area where windows can be dropped.
+    private Native.RECT _strip;  // The area along the whole edge where windows can be dropped.
     private Native.RECT _box;    // The part with cards. Only this blocks clicks to what's underneath.
-    private bool _edgeShared;    // Whether another monitor continues past that edge.
+    private bool _edgeShared;    // Whether a taskbar or another monitor is past that edge.
     private int _edgeWidth = 1;  // How close to the edge, in pixels, the mouse has to get.
     private long _stayOutUntil;  // Compared with Environment.TickCount64.
     private bool _covered, _fullscreen;
@@ -52,17 +52,19 @@ public partial class SidebarWindow : Window
     private double _shown;       // 0 = hidden, 1 = fully out.
     private double _slideFrom, _slideTo;
 
-    internal SidebarWindow(AppSettings settings, WindowDragWatcher drags, IntPtr monitor)
+    internal SidebarWindow(AppSettings settings, MonitorSettings mine, WindowDragWatcher drags, IntPtr monitor)
     {
         _settings = settings;
+        _mine = mine;
         _monitor = monitor;
         _drags = drags;
         _drags.Dropped += OnWindowDropped;
         _tracker = new WindowTracker(monitor);
         InitializeComponent();
-        DataContext = settings;
+        DataContext = mine;
         Cards.ItemsSource = _cards;
         _settings.PropertyChanged += OnSettingsChanged;
+        _mine.PropertyChanged += OnSettingsChanged;
         _icons = new IconLayer(_items);
         ContentRendered += (_, _) =>
         {
@@ -75,12 +77,14 @@ public partial class SidebarWindow : Window
     /// <summary>With no sidebar to bring them back from, windows shouldn't be put away.</summary>
     private bool OneGroupAtATime => _settings.OneGroupAtATime && _settings.SidebarEnabled;
 
-    private double CardScale => _settings.CardSize switch
-    {
-        CardSize.Small => 0.8,
-        CardSize.Large => 1.25,
-        _ => 1,
-    };
+    private double CardScale => _mine.CardScale;
+
+    /// <summary>Whether the cards are in a row along the bottom, rather than a column at the side.</summary>
+    private bool AlongBottom => _mine.Side == SidebarSide.Bottom;
+
+    private double Depth => AlongBottom ? BottomDepth : SideDepth;
+
+    private double CardLength => AlongBottom ? CardWidth : CardHeight;
 
     private double SlideMilliseconds => _settings.SlideSpeed switch
     {
@@ -122,6 +126,7 @@ public partial class SidebarWindow : Window
         _windowTimer.Stop();
         _mouseTimer.Stop();
         _settings.PropertyChanged -= OnSettingsChanged;
+        _mine.PropertyChanged -= OnSettingsChanged;
         _drags.Dropped -= OnWindowDropped;
         EndIncoming();
         _tracker.RestoreAll();
@@ -184,47 +189,76 @@ public partial class SidebarWindow : Window
     {
         Native.MONITORINFO info = Native.GetMonitorInfo(_monitor);
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        int width = (int)Math.Round(StripWidth * CardScale * scale);
-        var strip = info.Work;
-        if (_settings.Side == SidebarSide.Left)
-            strip.Right = strip.Left + width;
-        else
-            strip.Left = strip.Right - width;
-        _screen = info.Monitor;
+        int depth = (int)Math.Round(Depth * CardScale * scale);
+        Native.RECT strip = info.Work;
+        Native.RECT screen = info.Monitor;
 
-        // The mouse doesn't stop at an edge shared with another monitor, so make that one easier to hit.
-        var beyondEdge = new Native.POINT
+        // Where the mouse would be if it went past the sidebar's edge.
+        var beyondEdge = new Native.POINT { X = (screen.Left + screen.Right) / 2, Y = (screen.Top + screen.Bottom) / 2 };
+        bool atScreenEdge;
+        switch (_mine.Side)
         {
-            X = _settings.Side == SidebarSide.Left ? _screen.Left - 1 : _screen.Right,
-            Y = (_screen.Top + _screen.Bottom) / 2,
-        };
-        _edgeShared = Native.MonitorFromPoint(beyondEdge, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero;
+            case SidebarSide.Left:
+                strip.Right = strip.Left + depth;
+                beyondEdge.X = screen.Left - 1;
+                atScreenEdge = strip.Left == screen.Left;
+                break;
+            case SidebarSide.Right:
+                strip.Left = strip.Right - depth;
+                beyondEdge.X = screen.Right;
+                atScreenEdge = strip.Right == screen.Right;
+                break;
+            default:
+                strip.Top = strip.Bottom - depth;
+                beyondEdge.Y = screen.Bottom;
+                atScreenEdge = strip.Bottom == screen.Bottom;
+                break;
+        }
+
+        // The mouse doesn't stop at an edge shared with a taskbar or another monitor, so make that one easier to hit.
+        _edgeShared = !atScreenEdge || Native.MonitorFromPoint(beyondEdge, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero;
         _edgeWidth = _edgeShared ? 8 : 2;
         // While growing, show the part of the cards nearest the middle of the screen first.
-        Strip.HorizontalAlignment = _edgeShared && _settings.Side == SidebarSide.Left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        Strip.HorizontalAlignment = AlongBottom ? HorizontalAlignment.Center
+            : _edgeShared && _mine.Side == SidebarSide.Left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        Strip.VerticalAlignment = AlongBottom ? VerticalAlignment.Top : VerticalAlignment.Stretch;
 
         if (strip.Equals(_strip))
             return;
         _strip = strip;
-        Strip.Width = StripWidth;
+        Strip.Width = AlongBottom ? double.NaN : Depth;
+        Strip.Height = AlongBottom ? Depth : double.NaN;
+        DropHint.MinWidth = AlongBottom ? CardWidth : 0;
+        DropHint.MinHeight = AlongBottom ? 0 : CardHeight;
+        DropHint.Margin = AlongBottom ? new Thickness(0, 4, 0, 4) : new Thickness(4, 0, 4, 0);
         Strip.LayoutTransform = new ScaleTransform(CardScale, CardScale);
     }
 
-    /// <summary>Makes the window only as tall as its cards, so everything above and below stays clickable.</summary>
+    /// <summary>Makes the window only as long as its cards, so everything on either side stays clickable.</summary>
     private void FitToCards()
     {
-        double height = Math.Max(_cards.Count, 1) * CardHeight; // Room for one, in case a window is dropped here.
+        double length = Math.Max(_cards.Count, 1) * CardLength; // Room for one, in case a window is dropped here.
         if (MoreText.Visibility == Visibility.Visible)
         {
             MoreText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            height += MoreText.DesiredSize.Height;
+            length += AlongBottom ? MoreText.DesiredSize.Width : MoreText.DesiredSize.Height;
         }
-        int pixels = (int)Math.Ceiling(height * CardScale * VisualTreeHelper.GetDpi(this).DpiScaleY);
-        pixels = Math.Min(pixels, _strip.Height);
+        int available = AlongBottom ? _strip.Width : _strip.Height;
+        int pixels = (int)Math.Ceiling(length * CardScale * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        pixels = Math.Min(pixels, available);
 
         Native.RECT box = _strip;
-        box.Top += (_strip.Height - pixels) / 2;
-        box.Bottom = box.Top + pixels;
+        int before = (available - pixels) / 2;
+        if (AlongBottom)
+        {
+            box.Left += before;
+            box.Right = box.Left + pixels;
+        }
+        else
+        {
+            box.Top += before;
+            box.Bottom = box.Top + pixels;
+        }
         if (box.Equals(_box))
             return;
         _box = box;
@@ -242,7 +276,7 @@ public partial class SidebarWindow : Window
     private void SyncCards()
     {
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
-        int fits = Math.Max(1, (int)(_strip.Height / scale / (CardHeight * CardScale)));
+        int fits = Math.Max(1, (int)((AlongBottom ? _strip.Width : _strip.Height) / scale / (CardLength * CardScale)));
         List<WindowGroup> waiting = _tracker.Waiting.Where(group => group.Open.Count > 0).ToList();
         List<WindowGroup> wanted = waiting.Take(fits).ToList();
 
@@ -286,12 +320,14 @@ public partial class SidebarWindow : Window
     private void UpdateVisibility()
     {
         Native.GetCursorPos(out Native.POINT mouse);
-        bool inRows = mouse.Y >= _strip.Top && mouse.Y < _strip.Bottom;
-        bool atEdge = inRows && (_settings.Side == SidebarSide.Left
-            ? mouse.X >= _strip.Left && mouse.X < _strip.Left + _edgeWidth
-            : mouse.X < _strip.Right && mouse.X >= _strip.Right - _edgeWidth);
-        bool overStrip = inRows && mouse.X >= _strip.Left && mouse.X < _strip.Right;
-        bool overCards = overStrip && mouse.Y >= _box.Top && mouse.Y < _box.Bottom;
+        bool overStrip = _strip.Contains(mouse);
+        bool overCards = _box.Contains(mouse);
+        bool atEdge = overStrip && _mine.Side switch
+        {
+            SidebarSide.Left => mouse.X < _strip.Left + _edgeWidth,
+            SidebarSide.Right => mouse.X >= _strip.Right - _edgeWidth,
+            _ => mouse.Y >= _strip.Bottom - _edgeWidth,
+        };
         bool isOut = _slideTo > 0;
 
         bool windowDrag = _drags.IsMoving;
@@ -344,21 +380,35 @@ public partial class SidebarWindow : Window
         if (_hwnd == IntPtr.Zero)
             return;
         _moving = true;
-        int visible = (int)Math.Round(_strip.Width * _shown);
-        int x = _strip.Left, width = _strip.Width;
-        if (_edgeShared)
-            width = Math.Max(visible, 1); // Grow from the edge, or it would slide across the next monitor.
-        if (_settings.Side == SidebarSide.Right)
-            x = _strip.Right - visible;
-        else if (!_edgeShared)
-            x = _strip.Left - (_strip.Width - visible);
+        int depth = AlongBottom ? _strip.Height : _strip.Width;
+        int visible = (int)Math.Round(depth * _shown), hidden = depth - visible;
+        // At a shared edge, grow from it. Sliding would cross the taskbar or the next monitor.
+        int size = _edgeShared ? Math.Max(visible, 1) : depth;
+        Native.RECT place = _box;
+        int iconsX = 0, iconsY = 0;
+        switch (_mine.Side)
+        {
+            case SidebarSide.Left:
+                place.Left = _edgeShared ? _strip.Left : _strip.Left - hidden;
+                place.Right = place.Left + size;
+                iconsX = -hidden;
+                break;
+            case SidebarSide.Right:
+                place.Left = _strip.Right - visible;
+                place.Right = place.Left + size;
+                iconsX = hidden;
+                break;
+            default:
+                place.Top = _strip.Bottom - visible;
+                place.Bottom = place.Top + size;
+                iconsY = hidden;
+                break;
+        }
         uint visibility = visible > 0 ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW;
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _box.Top, width, _box.Height, Native.SWP_NOACTIVATE | visibility);
-        int offset = _settings.Side == SidebarSide.Left ? visible - _strip.Width : _strip.Width - visible;
-        _icons.Place(_box, offset, visible > 0);
+        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, place.Left, place.Top, place.Width, place.Height, Native.SWP_NOACTIVATE | visibility);
+        _icons.Place(_box, iconsX, iconsY, AlongBottom, visible > 0);
         _moving = false;
     }
-
     private void OnCardHover(object sender, MouseEventArgs e)
     {
         var element = (FrameworkElement)sender;
@@ -497,8 +547,7 @@ public partial class SidebarWindow : Window
         Native.SetForegroundWindow(front);
     }
 
-    private bool IsOverStrip(Native.POINT point) =>
-        point.X >= _strip.Left && point.X < _strip.Right && point.Y >= _strip.Top && point.Y < _strip.Bottom;
+    private bool IsOverStrip(Native.POINT point) => _strip.Contains(point);
 
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
