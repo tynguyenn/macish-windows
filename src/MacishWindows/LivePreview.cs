@@ -7,7 +7,7 @@ using System.Windows.Media;
 namespace MacishWindows;
 
 /// <summary>
-/// Reserves space for a live preview that Windows itself draws over this element.
+/// Reserves space for a live preview, drawn over this element through the sidebar's <see cref="LiveCanvas"/>.
 /// Because it's drawn on top, nothing in our UI can overlap it.
 /// </summary>
 public sealed class LivePreview : FrameworkElement
@@ -31,9 +31,9 @@ public sealed class LivePreview : FrameworkElement
 
     private static readonly List<LivePreview> Active = new();
 
-    private IntPtr _thumbnail;
+    private LiveCopy? _copy;
     private Native.RECT _lastRect;
-    private bool _lastVisible;
+    private (Quad, Native.SIZE, int) _shown;
 
     public LivePreview()
     {
@@ -72,25 +72,22 @@ public sealed class LivePreview : FrameworkElement
     private void Register()
     {
         Unregister();
-        if (!IsLoaded || Source == IntPtr.Zero || PresentationSource.FromVisual(this) is not HwndSource host)
+        if (!IsLoaded || Source == IntPtr.Zero || Window.GetWindow(this) is not SidebarWindow sidebar)
             return;
-        if (Native.DwmRegisterThumbnail(host.Handle, Source, out _thumbnail) != 0)
-            _thumbnail = IntPtr.Zero;
+        _copy = sidebar.Canvas.Add(Source);
         Reposition();
     }
 
     private void Unregister()
     {
-        if (_thumbnail != IntPtr.Zero)
-            Native.DwmUnregisterThumbnail(_thumbnail);
-        _thumbnail = IntPtr.Zero;
+        _copy?.Dispose();
+        _copy = null;
         _lastRect = default;
-        _lastVisible = false;
     }
 
     private void Reposition()
     {
-        if (_thumbnail == IntPtr.Zero || PresentationSource.FromVisual(this) is not HwndSource host)
+        if (_copy is null || PresentationSource.FromVisual(this) is not HwndSource host || Window.GetWindow(this) is not SidebarWindow sidebar)
             return;
 
         if (ActualWidth <= 0 || ActualHeight <= 0)
@@ -109,8 +106,8 @@ public sealed class LivePreview : FrameworkElement
         // Minimized windows still have a picture: how they looked before.
         var item = DataContext as WindowItem;
         CardSlot slot = item?.Slot ?? new CardSlot(0, 1, 0, 1);
-        bool visible = Native.DwmQueryThumbnailSourceSize(_thumbnail, out Native.SIZE size) == 0 && slot.PreviewDepth >= 0
-            && size.Width > 0 && size.Height > 0;
+        Native.SIZE size = _copy.SourceSize;
+        bool visible = slot.PreviewDepth >= 0 && size.Width > 0 && size.Height > 0;
 
         Native.RECT rect = _lastRect;
         if (visible)
@@ -136,20 +133,26 @@ public sealed class LivePreview : FrameworkElement
             item.PreviewBounds = rect;
             visible &= !item.IsDragged;
         }
-        if (visible == _lastVisible && rect.Equals(_lastRect))
-            return;
-        _lastVisible = visible;
         _lastRect = rect;
-
-        var properties = new Native.THUMBNAIL_PROPERTIES
+        if (!visible)
         {
-            Flags = Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE,
-            Destination = rect,
-            Visible = visible,
-        };
-        Native.DwmUpdateThumbnailProperties(_thumbnail, ref properties);
-    }
+            if (_copy.IsShown)
+            {
+                _copy.Hide();
+                sidebar.Canvas.Commit();
+            }
+            return;
+        }
 
+        // Keep drawing it with the same number of pixels while it grows.
+        var pixels = new Native.SIZE { Width = (int)Math.Round(rect.Width / Zoom), Height = (int)Math.Round(rect.Height / Zoom) };
+        var place = (sidebar.LeanInWindow(rect), pixels, -slot.PreviewDepth);
+        if (_copy.IsShown && place.Equals(_shown))
+            return;
+        _shown = place;
+        _copy.Show(place.Item1, place.pixels, place.Item3);
+        sidebar.Canvas.Commit();
+    }
     /// <summary>
     /// At the screen edge, over the preview's bottom corner. Groups get a row of icons.
     /// A window alone without a preview gets a larger icon, centered.

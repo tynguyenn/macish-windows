@@ -26,7 +26,7 @@ internal sealed class SwapAnimation : Window
         public required bool IsOpening { get; init; }
         public required Native.RECT From { get; init; }
         public Native.RECT To;
-        public IntPtr Thumbnail;
+        public LiveCopy? Copy;
         public WindowVeil? Veil;
     }
 
@@ -35,7 +35,9 @@ internal sealed class SwapAnimation : Window
     private readonly double _milliseconds;
     private readonly Action _swap;
     private readonly Func<IntPtr, Native.RECT> _findCard;
+    private readonly Func<Native.RECT, Quad> _lean;
     private readonly Action _landed;
+    private LiveCanvas? _canvas;
     private readonly List<Flight> _flights = new();
     private readonly Stopwatch _clock = new();
     private IntPtr _hwnd;
@@ -46,16 +48,18 @@ internal sealed class SwapAnimation : Window
     /// <param name="closing">Windows to put away, back to front.</param>
     /// <param name="swap">Opens and puts away the real windows.</param>
     /// <param name="findCard">Where a window's preview is, once it has been put away.</param>
+    /// <param name="lean">How a card is tilted at some place on screen.</param>
     /// <param name="landed">Called when the copies have arrived.</param>
     public SwapAnimation(Native.RECT screen, IntPtr sidebar, double milliseconds,
         IEnumerable<(IntPtr Window, Native.RECT Card)> opening, IEnumerable<IntPtr> closing,
-        Action swap, Func<IntPtr, Native.RECT> findCard, Action landed)
+        Action swap, Func<IntPtr, Native.RECT> findCard, Func<Native.RECT, Quad> lean, Action landed)
     {
         _screen = screen;
         _sidebar = sidebar;
         _milliseconds = milliseconds;
         _swap = swap;
         _findCard = findCard;
+        _lean = lean;
         _landed = landed;
         foreach (IntPtr window in closing)
         {
@@ -97,11 +101,9 @@ internal sealed class SwapAnimation : Window
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(style));
 
         // Later ones are drawn on top, so the windows being opened end up in front.
+        _canvas = new LiveCanvas(_hwnd);
         foreach (Flight flight in _flights)
-        {
-            if (Native.DwmRegisterThumbnail(_hwnd, flight.Window, out flight.Thumbnail) != 0)
-                flight.Thumbnail = IntPtr.Zero;
-        }
+            flight.Copy = _canvas.Add(flight.Window);
         CompositionTarget.Rendering += OnFrame;
     }
 
@@ -109,8 +111,7 @@ internal sealed class SwapAnimation : Window
     {
         base.OnClosed(e);
         CompositionTarget.Rendering -= OnFrame;
-        foreach (Flight flight in _flights.Where(flight => flight.Thumbnail != IntPtr.Zero))
-            Native.DwmUnregisterThumbnail(flight.Thumbnail);
+        _canvas?.Dispose();
     }
 
     private void OnFrame(object? sender, EventArgs e)
@@ -181,7 +182,7 @@ internal sealed class SwapAnimation : Window
 
         // Leave out the invisible border that most windows have on the left, right and bottom.
         int border = 0;
-        if (Native.DwmQueryThumbnailSourceSize(flight.Thumbnail, out Native.SIZE size) == 0)
+        if (flight.Copy?.SourceSize is { Width: > 0 } size)
             border = Math.Clamp((bounds.Width - size.Width) / 2, 0, 20);
         int dx = info.Work.Left - info.Monitor.Left, dy = info.Work.Top - info.Monitor.Top;
         return new Native.RECT
@@ -195,22 +196,16 @@ internal sealed class SwapAnimation : Window
 
     private void Draw(double progress)
     {
-        int Between(int from, int to, int origin) => (int)Math.Round(from + (to - from) * progress) - origin;
-        foreach (Flight flight in _flights.Where(flight => flight.Thumbnail != IntPtr.Zero))
+        for (int i = 0; i < _flights.Count; i++)
         {
-            var properties = new Native.THUMBNAIL_PROPERTIES
-            {
-                Flags = Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE,
-                Destination = new Native.RECT
-                {
-                    Left = Between(flight.From.Left, flight.To.Left, _screen.Left),
-                    Top = Between(flight.From.Top, flight.To.Top, _screen.Top),
-                    Right = Between(flight.From.Right, flight.To.Right, _screen.Left),
-                    Bottom = Between(flight.From.Bottom, flight.To.Bottom, _screen.Top),
-                },
-                Visible = true,
-            };
-            Native.DwmUpdateThumbnailProperties(flight.Thumbnail, ref properties);
+            Flight flight = _flights[i];
+            if (flight.Copy is null)
+                continue;
+            // Flat on screen, and tilted in the sidebar.
+            Quad from = flight.IsOpening ? _lean(flight.From) : Quad.From(flight.From);
+            Quad to = flight.IsOpening ? Quad.From(flight.To) : _lean(flight.To);
+            flight.Copy.Show(Quad.Between(from, to, progress).Offset(-_screen.Left, -_screen.Top), flight.Copy.SourceSize, layer: i);
         }
+        _canvas?.Commit();
     }
 }

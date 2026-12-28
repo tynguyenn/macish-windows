@@ -17,10 +17,11 @@ namespace MacishWindows;
 /// </summary>
 public partial class SidebarWindow : Window
 {
-    private const double SideDepth = 186, BottomDepth = 122; // How far it reaches into the screen.
+    private const double SideDepth = 198, BottomDepth = 134; // How far it reaches into the screen.
     private const int LingerMilliseconds = 900;   // Time to get back after the mouse slips off.
     private const int PreviewMilliseconds = 2500; // Shows the result of a settings change.
     private const double PreviewWidth = 168, PreviewHeight = 104;
+    private const double Leaning = 0.16;          // How far previews shrink toward the middle of the screen, from 0 to 1.
     private const int DragThreshold = 8;          // Pixels to move before a click becomes a drag.
     private const double CardHeight = 132, CardWidth = 196; // One card with its padding, in a column and in a row.
 
@@ -116,6 +117,7 @@ public partial class SidebarWindow : Window
         // A see-through window. Live previews need a normal window, so AllowsTransparency isn't an option.
         HwndSource source = HwndSource.FromHwnd(_hwnd)!;
         Native.MakeClear(source);
+        Canvas = new LiveCanvas(_hwnd);
         source.AddHook(KeepGlassActive);
         int dark = 1;
         Native.DwmSetWindowAttribute(_hwnd, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
@@ -140,6 +142,7 @@ public partial class SidebarWindow : Window
         EndIncoming();
         _swap?.FinishNow(); // Or it could leave windows invisible.
         _tracker.RestoreAll();
+        Canvas.Dispose();
     }
 
     private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -459,6 +462,7 @@ public partial class SidebarWindow : Window
                 LivePreview.RepositionAll();
             },
             FindCard,
+            Lean,
             landed: () =>
             {
                 closed?.SetDragged(false);
@@ -480,6 +484,23 @@ public partial class SidebarWindow : Window
             return new Native.RECT { Left = x - 20, Top = y - 15, Right = x + 20, Bottom = y + 15 };
         }
         return ToScreen(item.PreviewBounds);
+    }
+
+    /// <summary>What the previews are drawn on.</summary>
+    internal LiveCanvas Canvas { get; private set; } = null!;
+
+    /// <summary>How a card looks at some place on screen: tilted toward the middle, if that's turned on.</summary>
+    private Quad Lean(Native.RECT rect)
+    {
+        var middle = new Point((_box.Left + _box.Right) / 2.0, (_box.Top + _box.Bottom) / 2.0);
+        return Quad.Lean(rect, _mine.Side, middle, _settings.TiltCards && LiveCanvas.CanTilt ? Leaning : 0);
+    }
+
+    /// <summary>The same, for a place in this window.</summary>
+    internal Quad LeanInWindow(Native.RECT rect)
+    {
+        Native.GetWindowRect(_hwnd, out Native.RECT origin);
+        return Lean(ToScreen(rect)).Offset(-origin.Left, -origin.Top);
     }
 
     private Native.RECT ToScreen(Native.RECT rect)
@@ -543,11 +564,18 @@ public partial class SidebarWindow : Window
         {
             Native.RECT card = ToScreen(front.PreviewBounds);
             var size = new Native.SIZE { Width = card.Width, Height = card.Height };
-            _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, FindCorner, IsOverStrip);
-            _ghost.Show();
+            _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, FindCorner, IsOverStrip, Lean);
+            Card lifted = _dragged;
+            DragGhost ghost = _ghost;
+            ghost.Shown += () =>
+            {
+                if (_ghost != ghost)
+                    return; // Already dropped.
+                lifted.SetDragged(true);
+                LivePreview.RepositionAll();
+            };
+            ghost.Show();
             _dragged.SetHovered(false);
-            _dragged.SetDragged(true);
-            LivePreview.RepositionAll();
         }
 
         Card? target = CardAt(mouse);
@@ -673,7 +701,7 @@ public partial class SidebarWindow : Window
         double fit = Math.Min(PreviewWidth / held.Width, PreviewHeight / held.Height) * CardScale * dpi;
         var size = new Native.SIZE { Width = (int)Math.Round(held.Width * fit), Height = (int)Math.Round(held.Height * fit) };
 
-        _incoming = new DragGhost(hwnd, null, size, held, mouse, findCorner: null, IsOverStrip);
+        _incoming = new DragGhost(hwnd, null, size, held, mouse, findCorner: null, IsOverStrip, Lean);
         _incoming.Shown += () => _veil ??= WindowVeil.TryCreate(hwnd);
         _incoming.FullSize += () => EndIncoming(); // Pulled away again, so the real window takes over.
         _incoming.Show();
