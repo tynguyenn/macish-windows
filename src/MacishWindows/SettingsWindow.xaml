@@ -160,6 +160,7 @@
             <ListBox x:Name="Pages" SelectedIndex="0" SelectionChanged="OnPageChanged" Background="Transparent" BorderThickness="0"
                      AutomationProperties.Name="Categories">
                 <ListBoxItem Uid="&#xE737;" Tag="#0A84FF">Sidebar</ListBoxItem>
+                <ListBoxItem Uid="&#xE8A9;" Tag="#30B357">Groups</ListBoxItem>
                 <ListBoxItem Uid="&#xE916;" Tag="#BF5AF2">Animation</ListBoxItem>
                 <ListBoxItem Uid="&#xE713;" Tag="#8E8E93">General</ListBoxItem>
             </ListBox>
@@ -206,6 +207,21 @@
                                     </StackPanel>
                                 </Border>
                             </HeaderedContentControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Groups" />
+                    <Border Style="{StaticResource Group}">
+                        <StackPanel>
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Make a group" Tag="Drag one card onto another." />
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Add to the windows you're using" Tag="Drag a card out into the middle of the screen." />
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Open a group" Tag="Click its card to bring all of its windows forward." />
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Split a group" Tag="Right-click its card. Groups also reset when macish-windows restarts." />
                         </StackPanel>
                     </Border>
                 </StackPanel>

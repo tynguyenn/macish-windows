@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -19,12 +20,14 @@ public partial class SidebarWindow : Window
     private const double StripWidth = 186;
     private const int LingerMilliseconds = 900;   // Time to get back after the mouse slips off.
     private const int PreviewMilliseconds = 2500; // Shows the result of a settings change.
+    private const int DragThreshold = 8;          // Pixels to move before a click becomes a drag.
     private const double CardHeight = 132; // One card with its padding, used to work out how many fit.
 
     private readonly AppSettings _settings;
     private readonly IconLayer _icons;
     private readonly WindowTracker _tracker = new();
-    private readonly ObservableCollection<WindowItem> _items = new();
+    private readonly ObservableCollection<Card> _cards = new();
+    private readonly ObservableCollection<WindowItem> _items = new(); // Every window on every card, for the icon layer.
     private readonly DispatcherTimer _mouseTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
     private readonly DispatcherTimer _windowTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly Stopwatch _slideClock = new();
@@ -35,6 +38,9 @@ public partial class SidebarWindow : Window
     private int _edgeWidth = 1;  // How close to the edge, in pixels, the mouse has to get.
     private long _stayOutUntil;  // Compared with Environment.TickCount64.
     private bool _covered, _fullscreen;
+    private Card? _dragged;
+    private Native.POINT _dragStart;
+    private DragGhost? _ghost;   // Only exists during a drag.
     private bool _sliding, _moving;
     private double _shown;       // 0 = hidden, 1 = fully out.
     private double _slideFrom, _slideTo;
@@ -44,7 +50,7 @@ public partial class SidebarWindow : Window
         _settings = settings;
         InitializeComponent();
         DataContext = settings;
-        Cards.ItemsSource = _items;
+        Cards.ItemsSource = _cards;
         _settings.PropertyChanged += (_, _) =>
         {
             _stayOutUntil = Environment.TickCount64 + PreviewMilliseconds;
@@ -123,6 +129,8 @@ public partial class SidebarWindow : Window
 
     private void RefreshWindows()
     {
+        if (_ghost is not null)
+            return; // Keep the cards still during a drag.
         UpdateScreen();
         _tracker.Refresh();
         _covered = _tracker.IsCovered(_strip);
@@ -174,39 +182,35 @@ public partial class SidebarWindow : Window
     {
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
         int fits = Math.Max(1, (int)(_strip.Height / scale / (CardHeight * CardScale)));
-        List<IntPtr> wanted = _tracker.Waiting.Take(fits).ToList();
+        List<WindowGroup> waiting = _tracker.Waiting.Where(group => group.Open.Count > 0).ToList();
+        List<WindowGroup> wanted = waiting.Take(fits).ToList();
 
-        for (int i = _items.Count - 1; i >= 0; i--)
+        for (int i = _cards.Count - 1; i >= 0; i--)
         {
-            if (!wanted.Contains(_items[i].Handle))
-                _items.RemoveAt(i);
+            if (!wanted.Contains(_cards[i].Group))
+                _cards.RemoveAt(i);
         }
 
         for (int i = 0; i < wanted.Count; i++)
         {
-            string title = Native.GetTitle(wanted[i]);
-            int current = IndexOfCard(wanted[i]);
-            if (current < 0)
-                _items.Insert(i, new WindowItem(wanted[i], title));
-            else if (current != i)
-                _items.Move(current, i);
-            _items[i].Title = title;
+            Card? card = _cards.FirstOrDefault(card => card.Group == wanted[i]);
+            if (card is null)
+                _cards.Insert(i, card = new Card(wanted[i]));
+            else if (_cards.IndexOf(card) != i)
+                _cards.Move(_cards.IndexOf(card), i);
+            card.Update();
         }
 
-        int hidden = _tracker.Waiting.Count - wanted.Count;
+        List<WindowItem> items = _cards.SelectMany(card => card.Windows).ToList();
+        if (!items.SequenceEqual(_items))
+        {
+            _items.Clear();
+            items.ForEach(_items.Add);
+        }
+
+        int hidden = waiting.Count - wanted.Count;
         MoreText.Text = hidden > 0 ? $"+{hidden} more" : "";
     }
-
-    private int IndexOfCard(IntPtr hwnd)
-    {
-        for (int i = 0; i < _items.Count; i++)
-        {
-            if (_items[i].Handle == hwnd)
-                return i;
-        }
-        return -1;
-    }
-
     private void UpdateVisibility()
     {
         Native.GetCursorPos(out Native.POINT mouse);
@@ -218,10 +222,10 @@ public partial class SidebarWindow : Window
         bool isOut = _slideTo > 0;
 
         long now = Environment.TickCount64;
-        if (atEdge || (isOut && overStrip))
+        if (atEdge || (isOut && overStrip) || _ghost is not null)
             _stayOutUntil = Math.Max(_stayOutUntil, now + LingerMilliseconds);
 
-        bool show = _settings.SidebarEnabled && _items.Count > 0 && !_fullscreen
+        bool show = _settings.SidebarEnabled && _cards.Count > 0 && !_fullscreen
             && (_settings.AlwaysVisible || !_covered || now < _stayOutUntil);
         if (show != isOut)
             SlideTo(show ? 1 : 0);
@@ -276,16 +280,103 @@ public partial class SidebarWindow : Window
         _moving = false;
     }
 
-    private void OnCardHover(object sender, System.Windows.Input.MouseEventArgs e)
+    private void OnCardHover(object sender, MouseEventArgs e)
     {
-        var card = (FrameworkElement)sender;
-        if (card.DataContext is WindowItem item)
-            item.IsHovered = card.IsMouseOver;
+        var element = (FrameworkElement)sender;
+        if (_ghost is null && element.DataContext is Card card)
+            card.SetHovered(element.IsMouseOver);
     }
 
     private void OnCardClick(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is WindowItem item)
-            WindowTracker.BringForward(item.Handle);
+        if (((FrameworkElement)sender).DataContext is Card card)
+            WindowTracker.BringForward(card.Group);
+    }
+
+    private void OnCardRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not Card card)
+            return;
+        _tracker.Separate(card.Group);
+        RefreshWindows();
+    }
+
+    // Dragging a card: onto another card groups them, and into the screen adds it to the windows in use.
+
+    protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseLeftButtonDown(e);
+        Native.GetCursorPos(out _dragStart);
+        _dragged = CardAt(e.GetPosition(this));
+    }
+
+    protected override void OnPreviewMouseMove(MouseEventArgs e)
+    {
+        base.OnPreviewMouseMove(e);
+        if (_dragged is null || e.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        Native.GetCursorPos(out Native.POINT mouse);
+        if (_ghost is null)
+        {
+            if (Math.Abs(mouse.X - _dragStart.X) < DragThreshold && Math.Abs(mouse.Y - _dragStart.Y) < DragThreshold)
+                return;
+            _dragged.SetHovered(false);
+            _ghost = new DragGhost(_dragged.Windows.LastOrDefault()?.Icon);
+            _ghost.Show();
+        }
+        _ghost.MoveTo(mouse);
+
+        Card? target = CardAt(e.GetPosition(this));
+        foreach (Card card in _cards)
+            card.SetHovered(card == target && card != _dragged);
+    }
+
+    protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseLeftButtonUp(e);
+        Card? dragged = _dragged;
+        bool wasDragging = _ghost is not null;
+        Card? target = CardAt(e.GetPosition(this));
+        EndDrag();
+        if (!wasDragging || dragged is null)
+            return; // A plain click.
+
+        e.Handled = true;
+        Mouse.Capture(null);
+
+        Native.GetCursorPos(out Native.POINT mouse);
+        bool onMainMonitor = Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONULL) == Native.GetPrimaryMonitor();
+        bool overStrip = mouse.X >= _strip.Left && mouse.X < _strip.Right;
+        if (target is not null && target != dragged)
+            _tracker.Combine(dragged.Group, target.Group);
+        else if (onMainMonitor && !overStrip)
+            _tracker.AddToStage(dragged.Group);
+        RefreshWindows();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        _dragged = null;
+        if (_ghost is null)
+            return;
+        _ghost.Close();
+        _ghost = null;
+        foreach (Card card in _cards)
+            card.SetHovered(false);
+    }
+
+    private Card? CardAt(Point point)
+    {
+        var element = InputHitTest(point) as DependencyObject;
+        while (element is not null and not System.Windows.Controls.Button)
+            element = VisualTreeHelper.GetParent(element);
+        return (element as FrameworkElement)?.DataContext as Card;
     }
 }

@@ -12,18 +12,29 @@
             <ItemsControl x:Name="Cards">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Click="OnCardClick" MouseEnter="OnCardHover" MouseLeave="OnCardHover"
+                        <Button Click="OnCardClick" MouseRightButtonUp="OnCardRightClick" MouseEnter="OnCardHover" MouseLeave="OnCardHover"
                                 Focusable="False" Cursor="Hand" AutomationProperties.Name="{Binding Title}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <!-- Transparent rather than empty, so the whole card is clickable. -->
-                                    <Border x:Name="Card" Background="Transparent" Padding="0,14,18,14">
-                                        <local:LivePreview Source="{Binding Handle}" Height="104"
-                                                           Edge="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                    <Border x:Name="Frame" Background="Transparent" Padding="0,14,18,14">
+                                        <ItemsControl ItemsSource="{Binding Windows}" Focusable="False" Height="104">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <Grid />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <local:LivePreview Source="{Binding Handle}"
+                                                                       Edge="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Right">
-                                            <Setter TargetName="Card" Property="Padding" Value="18,14,0,14" />
+                                            <Setter TargetName="Frame" Property="Padding" Value="18,14,0,14" />
                                         </DataTrigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>

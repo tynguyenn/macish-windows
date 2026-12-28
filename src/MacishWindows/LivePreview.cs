@@ -18,6 +18,7 @@ public sealed class LivePreview : FrameworkElement
 
     private const double CornerIconSize = 36;
     private const double LoneIconSize = 52;
+    private const double StackStep = 0.13;  // Share of the card's height that each stacked preview shows.
     private const double IconInset = 6; // Gap between the icon and the screen edge.
 
     public static readonly DependencyProperty EdgeProperty = DependencyProperty.Register(
@@ -90,20 +91,24 @@ public sealed class LivePreview : FrameworkElement
         area.Transform(toPixels);
 
         // Minimized windows have no picture, so they get just an icon.
-        bool visible = Native.DwmQueryThumbnailSourceSize(_thumbnail, out Native.SIZE size) == 0
+        CardSlot slot = (DataContext as WindowItem)?.Slot ?? new CardSlot(0, 1, 0, 1);
+        bool visible = Native.DwmQueryThumbnailSourceSize(_thumbnail, out Native.SIZE size) == 0 && slot.PreviewDepth >= 0
             && size.Width > 0 && size.Height > 0 && !Native.IsIconic(Source);
 
         Native.RECT rect = _lastRect;
         if (visible)
         {
-            double scale = Math.Min(area.Width / size.Width, area.Height / size.Height);
+            // Groups are a stack: each preview is a bit smaller, and the ones behind peek out above.
+            double shrink = 1 - StackStep * (slot.PreviewCount - 1);
+            double lift = area.Height * StackStep * slot.PreviewDepth;
+            double scale = Math.Min(area.Width / size.Width, area.Height / size.Height) * shrink;
             double width = size.Width * scale, height = size.Height * scale;
             rect.Left = (int)Math.Round(Edge == SidebarSide.Left ? area.Left : area.Right - width);
-            rect.Top = (int)Math.Round(area.Y + (area.Height - height) / 2);
+            rect.Top = (int)Math.Round(slot.PreviewCount > 1 ? area.Bottom - lift - height : area.Y + (area.Height - height) / 2);
             rect.Right = rect.Left + (int)Math.Round(width);
             rect.Bottom = rect.Top + (int)Math.Round(height);
         }
-        PlaceIcon(visible, rect, area, cardScale, host.CompositionTarget.TransformFromDevice);
+        PlaceIcon(slot, visible, rect, area, cardScale, host.CompositionTarget.TransformFromDevice);
         if (visible == _lastVisible && rect.Equals(_lastRect))
             return;
         _lastVisible = visible;
@@ -118,18 +123,28 @@ public sealed class LivePreview : FrameworkElement
         Native.DwmUpdateThumbnailProperties(_thumbnail, ref properties);
     }
 
-    /// <summary>At the screen edge: over the preview's bottom corner, or larger and centered when there is no preview.</summary>
-    private void PlaceIcon(bool hasPreview, Native.RECT preview, Rect area, double cardScale, Matrix fromPixels)
+    /// <summary>
+    /// At the screen edge, over the preview's bottom corner. Groups get a row of icons.
+    /// A window alone without a preview gets a larger icon, centered.
+    /// </summary>
+    private void PlaceIcon(CardSlot slot, bool hasPreview, Native.RECT preview, Rect area, double cardScale, Matrix fromPixels)
     {
         if (DataContext is not WindowItem item)
             return;
-        double size = (hasPreview ? CornerIconSize : LoneIconSize) * cardScale;
+        bool alone = slot.IconCount == 1;
+        double size = (alone && !hasPreview ? LoneIconSize : CornerIconSize) * cardScale;
         double inset = IconInset * cardScale;
         area.Transform(fromPixels);
 
+        // Squeeze long rows together so they fit on the card.
+        double step = alone ? 0 : Math.Min(size * 0.85, (area.Width - inset - size) / (slot.IconCount - 1));
+        inset += step * slot.IconIndex;
+
+        double bottom = alone ? preview.Bottom * fromPixels.M22 : area.Bottom;
+        bool atBottom = alone ? hasPreview : slot.PreviewCount > 0;
         double x = Edge == SidebarSide.Left ? area.Left + inset : area.Right - inset - size;
-        double y = hasPreview
-            ? preview.Bottom * fromPixels.M22 - size * 0.7 // Mostly over the preview, sticking out a little.
+        double y = atBottom
+            ? bottom - size * 0.7 // Mostly over the preview, sticking out a little.
             : area.Top + (area.Height - size) / 2;
         item.IconBounds = new Rect(x, y, size, size);
     }
