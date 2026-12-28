@@ -236,10 +236,7 @@ public partial class SidebarWindow : Window
     private bool IsForegroundFullscreen()
     {
         IntPtr foreground = Native.GetForegroundWindow();
-        if (foreground == IntPtr.Zero || foreground == Native.GetShellWindow() || !_tracker.IsStage(foreground))
-            return false;
-        Native.RECT r = Native.GetVisibleBounds(foreground);
-        return r.Left <= _screen.Left && r.Top <= _screen.Top && r.Right >= _screen.Right && r.Bottom >= _screen.Bottom;
+        return _tracker.IsStage(foreground) && Native.IsFullscreen(foreground, _monitor);
     }
 
     private void SyncCards()

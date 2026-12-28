@@ -200,6 +200,15 @@ internal static class Native
         return rect;
     }
 
+    /// <summary>Whether a window covers its whole monitor, taskbar included. The desktop doesn't count.</summary>
+    public static bool IsFullscreen(IntPtr hwnd, IntPtr monitor)
+    {
+        if (hwnd == IntPtr.Zero || IsIconic(hwnd) || GetClassName(hwnd) is "Progman" or "WorkerW")
+            return false;
+        RECT r = GetVisibleBounds(hwnd), screen = GetMonitorInfo(monitor).Monitor;
+        return r.Left <= screen.Left && r.Top <= screen.Top && r.Right >= screen.Right && r.Bottom >= screen.Bottom;
+    }
+
     public static List<IntPtr> GetMonitors()
     {
         var monitors = new List<IntPtr>();
