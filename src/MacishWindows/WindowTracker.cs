@@ -68,6 +68,8 @@ internal sealed class WindowTracker
         {
             if (_started && _stage is not null && BelongsOnStage(hwnd, _stage))
                 _stage.Windows.Insert(0, hwnd);
+            else if (_started && _stage is null && Known.Contains(hwnd) && !Native.IsIconic(hwnd))
+                _stage = new WindowGroup(hwnd); // Dragged over to a monitor with nothing in view.
             else
                 Waiting.Add(new WindowGroup(hwnd));
         }
@@ -132,6 +134,33 @@ internal sealed class WindowTracker
             group = _stage;
         }
         Activate(group);
+    }
+
+    /// <summary>Takes one window out of its group and gives it its own card.</summary>
+    /// <param name="bounds">Where the window should be when it comes back.</param>
+    /// <param name="maximized">Whether it should come back maximized.</param>
+    public void SendToSidebar(IntPtr hwnd, Native.RECT bounds, bool maximized)
+    {
+        WindowGroup? group = FindGroup(hwnd);
+        group?.Windows.Remove(hwnd);
+        group?.Open.Remove(hwnd);
+        if (_stage?.Windows.Count == 0)
+            _stage = null;
+        Waiting.RemoveAll(other => other.Windows.Count == 0);
+        Waiting.Insert(0, new WindowGroup(hwnd));
+
+        // Move it back before minimizing. SetWindowPlacement could do both, but Windows doesn't always
+        // reopen the window at the position it was given.
+        // Wait for the move, or the window could still count as being on the next monitor. A frozen app would
+        // make us wait forever, so that one stays where it was dropped.
+        if (!Native.IsHungAppWindow(hwnd))
+            Native.SetWindowPos(hwnd, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height,
+                Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        if (maximized)
+            Native.ShowWindowAsync(hwnd, Native.SW_SHOWMAXIMIZED);
+        Native.ShowWindowAsync(hwnd, Native.SW_MINIMIZE);
+        _tucked.Add(hwnd);
+        _settledAt = Environment.TickCount64 + SettleMilliseconds;
     }
 
     /// <summary>Moves all windows from one waiting group into another.</summary>
@@ -260,7 +289,7 @@ internal sealed class WindowTracker
     }
 
     /// <summary>Roughly the windows Alt+Tab would show.</summary>
-    private static bool IsAppWindow(IntPtr hwnd)
+    public static bool IsAppWindow(IntPtr hwnd)
     {
         if (!Native.IsWindowVisible(hwnd) || hwnd == Native.GetShellWindow())
             return false;

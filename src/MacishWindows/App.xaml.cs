@@ -14,6 +14,7 @@ public partial class App : Application
     private Forms.NotifyIcon? _tray;
     private AppSettings _settings = null!;
     private SettingsWindow? _settingsWindow;
+    private WindowDragWatcher? _drags;
     private readonly Dictionary<IntPtr, SidebarWindow> _sidebars = new(); // One per monitor.
 
     protected override void OnStartup(StartupEventArgs e)
@@ -51,6 +52,7 @@ public partial class App : Application
                 OpenSettings();
         };
 
+        _drags = new WindowDragWatcher();
         UpdateSidebars();
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
     }
@@ -68,7 +70,7 @@ public partial class App : Application
         }
         foreach (IntPtr added in monitors.Except(_sidebars.Keys).ToList())
         {
-            _sidebars[added] = new SidebarWindow(_settings, added);
+            _sidebars[added] = new SidebarWindow(_settings, _drags!, added);
             _sidebars[added].Show();
         }
     }
@@ -78,6 +80,7 @@ public partial class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         foreach (SidebarWindow sidebar in _sidebars.Values)
             sidebar.Close(); // Brings back the windows it put away.
+        _drags?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
     }

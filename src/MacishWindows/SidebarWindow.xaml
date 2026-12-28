@@ -8,6 +8,9 @@
 
     <!-- The app icons are in IconLayer, because nothing here can draw over a live preview. -->
     <Grid x:Name="Strip" HorizontalAlignment="Left">
+        <!-- Lights up when a window dragged over the sidebar can be dropped here. -->
+        <Border x:Name="DropHint" Visibility="Collapsed" Margin="4" CornerRadius="14"
+                Background="#500A84FF" BorderBrush="#0A84FF" BorderThickness="2" />
         <StackPanel VerticalAlignment="Center">
             <ItemsControl x:Name="Cards">
                 <ItemsControl.ItemTemplate>

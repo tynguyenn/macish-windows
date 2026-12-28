@@ -65,7 +65,9 @@ internal static class Native
     public const uint GW_OWNER = 4;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const uint MONITOR_DEFAULTTONULL = 0;
+    public const int SW_SHOWMAXIMIZED = 3;
     public const int SW_SHOWNOACTIVATE = 4;
+    public const int SW_MINIMIZE = 6;
     public const int SW_SHOWMINNOACTIVE = 7;
     public const int SW_RESTORE = 9;
 
@@ -73,6 +75,7 @@ internal static class Native
     public const uint ASFW_ANY = uint.MaxValue;
     public const uint SWP_NOSIZE = 0x1;
     public const uint SWP_NOMOVE = 0x2;
+    public const uint SWP_NOZORDER = 0x4;
     public const uint SWP_NOACTIVATE = 0x10;
     public const uint SWP_SHOWWINDOW = 0x40;
     public const uint SWP_HIDEWINDOW = 0x80;
@@ -90,11 +93,18 @@ internal static class Native
     private delegate bool EnumMonitorsProc(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, EnumMonitorsProc callback, IntPtr lParam);
 
+    public const int WPF_RESTORETOMAXIMIZED = 2;
+
+    public delegate void WinEventProc(IntPtr hook, uint message, IntPtr hwnd, int objectId, int childId, uint thread, uint time);
+    [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc callback, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] public static extern IntPtr DefWindowProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
@@ -160,14 +170,16 @@ internal static class Native
         return monitors;
     }
 
-    /// <summary>How to un-minimize a window without giving it focus, unless it was maximized.</summary>
-    public static int GetRestoreCommand(IntPtr hwnd)
+    public static WINDOWPLACEMENT GetPlacement(IntPtr hwnd)
     {
-        const int restoreToMaximized = 2;
         var placement = new WINDOWPLACEMENT { Length = Marshal.SizeOf<WINDOWPLACEMENT>() };
         GetWindowPlacement(hwnd, ref placement);
-        return (placement.Flags & restoreToMaximized) != 0 ? SW_RESTORE : SW_SHOWNOACTIVATE;
+        return placement;
     }
+
+    /// <summary>How to un-minimize a window without giving it focus, unless it was maximized.</summary>
+    public static int GetRestoreCommand(IntPtr hwnd) =>
+        (GetPlacement(hwnd).Flags & WPF_RESTORETOMAXIMIZED) != 0 ? SW_RESTORE : SW_SHOWNOACTIVATE;
 
     public static MONITORINFO GetMonitorInfo(IntPtr monitor)
     {

@@ -26,6 +26,7 @@ public partial class SidebarWindow : Window
     private readonly AppSettings _settings;
     private readonly IconLayer _icons;
     private readonly IntPtr _monitor;
+    private readonly WindowDragWatcher _drags;
     private readonly WindowTracker _tracker;
     private readonly ObservableCollection<Card> _cards = new();
     private readonly ObservableCollection<WindowItem> _items = new(); // Every window on every card, for the icon layer.
@@ -47,10 +48,12 @@ public partial class SidebarWindow : Window
     private double _shown;       // 0 = hidden, 1 = fully out.
     private double _slideFrom, _slideTo;
 
-    public SidebarWindow(AppSettings settings, IntPtr monitor)
+    internal SidebarWindow(AppSettings settings, WindowDragWatcher drags, IntPtr monitor)
     {
         _settings = settings;
         _monitor = monitor;
+        _drags = drags;
+        _drags.Dropped += OnWindowDropped;
         _tracker = new WindowTracker(monitor);
         InitializeComponent();
         DataContext = settings;
@@ -117,6 +120,7 @@ public partial class SidebarWindow : Window
         _windowTimer.Stop();
         _mouseTimer.Stop();
         _settings.PropertyChanged -= OnSettingsChanged;
+        _drags.Dropped -= OnWindowDropped;
         _tracker.RestoreAll();
     }
 
@@ -152,7 +156,7 @@ public partial class SidebarWindow : Window
         if (_ghost is not null)
             return; // Keep the cards still during a drag.
         UpdateScreen();
-        _tracker.Refresh(OneGroupAtATime);
+        _tracker.Refresh(OneGroupAtATime && _drags.Window == IntPtr.Zero); // Never put a window away mid-drag.
         _covered = _tracker.IsCovered(_strip);
         _fullscreen = IsForegroundFullscreen();
         SyncCards();
@@ -247,7 +251,12 @@ public partial class SidebarWindow : Window
         if (atEdge || (isOut && overStrip) || _ghost is not null)
             _stayOutUntil = Math.Max(_stayOutUntil, now + LingerMilliseconds);
 
-        bool show = _settings.SidebarEnabled && _cards.Count > 0 && !_fullscreen
+        // An empty sidebar still has to come out when a window is dragged to it.
+        bool windowDrag = _drags.IsMoving;
+        bool hasUse = _cards.Count > 0 || (windowDrag && overStrip);
+        DropHint.Visibility = windowDrag && isOut && overStrip ? Visibility.Visible : Visibility.Collapsed;
+
+        bool show = _settings.SidebarEnabled && hasUse && !_fullscreen
             && (_settings.AlwaysVisible || !_covered || now < _stayOutUntil);
         if (show != isOut)
             SlideTo(show ? 1 : 0);
@@ -380,6 +389,33 @@ public partial class SidebarWindow : Window
     {
         base.OnLostMouseCapture(e);
         EndDrag();
+    }
+
+    /// <summary>A window let go over the sidebar goes into it.</summary>
+    private void OnWindowDropped()
+    {
+        IntPtr hwnd = _drags.Window;
+        Native.GetCursorPos(out Native.POINT mouse);
+        bool overStrip = mouse.X >= _strip.Left && mouse.X < _strip.Right && mouse.Y >= _strip.Top && mouse.Y < _strip.Bottom;
+        DropHint.Visibility = Visibility.Collapsed;
+        if (_slideTo == 0 || !overStrip || !_drags.IsMoving || !WindowTracker.IsAppWindow(hwnd))
+            return;
+
+        Native.RECT bounds = _drags.StartBounds;
+        if (_drags.StartMonitor != _monitor)
+            CenterOnMonitor(ref bounds); // It came from another monitor, so it can't go back there.
+        _tracker.SendToSidebar(hwnd, bounds, _drags.StartedMaximized);
+        RefreshWindows();
+    }
+
+    private void CenterOnMonitor(ref Native.RECT rect)
+    {
+        Native.RECT work = Native.GetMonitorInfo(_monitor).Work;
+        int width = Math.Min(rect.Width, work.Width), height = Math.Min(rect.Height, work.Height);
+        rect.Left = work.Left + (work.Width - width) / 2;
+        rect.Top = work.Top + (work.Height - height) / 2;
+        rect.Right = rect.Left + width;
+        rect.Bottom = rect.Top + height;
     }
 
     private void EndDrag()
