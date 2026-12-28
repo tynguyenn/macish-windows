@@ -91,8 +91,19 @@ public partial class App : Application
         _wallpaper.Clicked += point =>
         {
             if (_sidebars.TryGetValue(Native.MonitorFromPoint(point, Native.MONITOR_DEFAULTTONEAREST), out SidebarWindow? sidebar))
-                sidebar.OnWallpaperClick();
+                ToggleDesktop(sidebar);
         };
+    }
+
+    internal void ToggleDesktop(SidebarWindow clicked)
+    {
+        bool show = !clicked.IsDesktopShown;
+        if (_settings.ClickWallpaperAllMonitors)
+        {
+            foreach (SidebarWindow other in _sidebars.Values.Where(other => other != clicked))
+                other.SetDesktopShown(show);
+        }
+        clicked.SetDesktopShown(show); // Last, so its window ends up with the focus.
     }
 
     protected override void OnExit(ExitEventArgs e)

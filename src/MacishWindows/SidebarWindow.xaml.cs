@@ -136,10 +136,14 @@ public partial class SidebarWindow : Window
         RefreshWindows();
     }
 
+    internal bool IsDesktopShown => _tracker.IsDesktopShown;
+
     /// <summary>Clears this monitor, sidebar included, or puts everything back.</summary>
-    internal void OnWallpaperClick()
+    internal void SetDesktopShown(bool shown)
     {
-        _tracker.ToggleDesktop();
+        if (shown == IsDesktopShown)
+            return;
+        _tracker.SetDesktopShown(shown);
         _stayOutUntil = 0; // Go away at once.
         RefreshWindows();
         UpdateVisibility();

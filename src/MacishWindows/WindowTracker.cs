@@ -67,10 +67,11 @@ internal sealed class WindowTracker
 
         foreach (IntPtr hwnd in open.Where(hwnd => FindGroup(hwnd) is null).ToList())
         {
-            if (_started && _stage is not null && BelongsOnStage(hwnd, _stage))
-                _stage.Windows.Insert(0, hwnd);
-            else if (_started && _stage is null && Known.Contains(hwnd) && !Native.IsIconic(hwnd))
-                _stage = new WindowGroup(hwnd); // Dragged over to a monitor with nothing in view.
+            bool nothingInView = _stage is null || IsDesktopShown;
+            if (_started && !nothingInView && BelongsOnStage(hwnd, _stage!))
+                _stage!.Windows.Insert(0, hwnd);
+            else if (_started && nothingInView && Known.Contains(hwnd) && !Native.IsIconic(hwnd))
+                PutOnStage(new WindowGroup(hwnd)); // Dragged over to a monitor with nothing in view.
             else
                 Waiting.Add(new WindowGroup(hwnd));
         }
@@ -83,13 +84,13 @@ internal sealed class WindowTracker
 
         if (!_started && _stage is null && open.FirstOrDefault(hwnd => !Native.IsIconic(hwnd)) is var top && top != IntPtr.Zero)
             Focus(top);
-        _started = true;
-
         foreach (WindowGroup group in AllGroups)
             group.Update(openSet);
+        _started = true;
 
-        // A minimized group isn't on stage, so give it a card to come back from.
-        if (settled && _stage is not null && _stage.Open.All(Native.IsIconic))
+        // A minimized group isn't on stage, so give it a card to come back from. While the desktop is
+        // shown it keeps its place instead, and the next click on the wallpaper brings it back.
+        if (settled && !IsDesktopShown && _stage is not null && _stage.Open.All(Native.IsIconic))
         {
             Waiting.Insert(0, _stage);
             _stage = null;
@@ -102,16 +103,18 @@ internal sealed class WindowTracker
             TuckAway();
     }
 
-    /// <summary>Whether the desktop was cleared by <see cref="ToggleDesktop"/> and nothing has been opened since.</summary>
+    /// <summary>Whether the desktop was cleared by <see cref="SetDesktopShown"/> and nothing has been opened since.</summary>
     public bool IsDesktopShown { get; private set; }
 
     /// <summary>Puts every window away to show the desktop, or brings the same ones back.</summary>
-    public void ToggleDesktop()
+    public void SetDesktopShown(bool shown)
     {
-        if (IsDesktopShown)
-            LeaveDesktop();
-        else
+        if (shown == IsDesktopShown)
+            return;
+        if (shown)
             ShowDesktop();
+        else
+            LeaveDesktop();
         _settledAt = Environment.TickCount64 + SettleMilliseconds;
     }
 
@@ -125,9 +128,6 @@ internal sealed class WindowTracker
             Native.ShowWindowAsync(hwnd, Native.SW_SHOWMINNOACTIVE);
             _tucked.Add(hwnd);
         }
-        if (_stage is not null)
-            Waiting.Insert(0, _stage);
-        _stage = null;
     }
 
     private void LeaveDesktop()
@@ -162,6 +162,7 @@ internal sealed class WindowTracker
     /// <summary>Puts a waiting group on stage. The one that was there goes back to the sidebar.</summary>
     public void Activate(WindowGroup group)
     {
+        IsDesktopShown = false;
         if (group != _stage)
             PutOnStage(group);
         BringForward(group);
@@ -171,7 +172,7 @@ internal sealed class WindowTracker
     /// <summary>Adds a waiting group to the windows in use, and shows them all.</summary>
     public void AddToStage(WindowGroup group)
     {
-        if (_stage is not null && group != _stage)
+        if (_stage is not null && group != _stage && !IsDesktopShown)
         {
             Waiting.Remove(group);
             _stage.Windows.InsertRange(0, group.Windows);
