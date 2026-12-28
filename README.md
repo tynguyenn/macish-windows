@@ -4,9 +4,9 @@ Small tweaks that make Windows 11 feel more like a Mac.
 
 ## The sidebar app
 
-A Stage Manager style sidebar for the main monitor, written in C# (WPF). It's an early version.
+A Stage Manager style sidebar for each monitor, written in C# (WPF). It's an early version.
 
-- Shows live previews of the windows you aren't using. Click one to bring it forward.
+- Shows live previews of the windows you aren't using. Click one to bring it into view, and the windows you were using go to the sidebar.
 - Hides when a window covers it. Touch the screen edge to bring it back.
 - Groups windows on one card. Drag a card onto another to group them, or out into the screen to add it to the windows in use. Right-click a group to split it.
 - Settings for side, card size, background, slide speed and starting with Windows. Click the tray icon to open them.

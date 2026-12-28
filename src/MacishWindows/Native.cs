@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -63,9 +64,9 @@ internal static class Native
 
     public const uint GW_OWNER = 4;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
-    public const uint MONITOR_DEFAULTTOPRIMARY = 1;
     public const uint MONITOR_DEFAULTTONULL = 0;
     public const int SW_SHOWNOACTIVATE = 4;
+    public const int SW_SHOWMINNOACTIVE = 7;
     public const int SW_RESTORE = 9;
 
     public const int WM_NCACTIVATE = 0x86;
@@ -77,6 +78,7 @@ internal static class Native
     public const uint SWP_HIDEWINDOW = 0x80;
     public const uint SWP_ASYNCWINDOWPOS = 0x4000;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
+    public static readonly IntPtr HWND_BOTTOM = new(1);
 
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
@@ -84,6 +86,9 @@ internal static class Native
     public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     public const int DWMSBT_NONE = 1;
     public const int DWMSBT_TRANSIENTWINDOW = 3; // acrylic
+
+    private delegate bool EnumMonitorsProc(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, EnumMonitorsProc callback, IntPtr lParam);
 
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
@@ -144,7 +149,25 @@ internal static class Native
         return rect;
     }
 
-    public static IntPtr GetPrimaryMonitor() => MonitorFromPoint(default, MONITOR_DEFAULTTOPRIMARY);
+    public static List<IntPtr> GetMonitors()
+    {
+        var monitors = new List<IntPtr>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
+        {
+            monitors.Add(monitor);
+            return true;
+        }, IntPtr.Zero);
+        return monitors;
+    }
+
+    /// <summary>How to un-minimize a window without giving it focus, unless it was maximized.</summary>
+    public static int GetRestoreCommand(IntPtr hwnd)
+    {
+        const int restoreToMaximized = 2;
+        var placement = new WINDOWPLACEMENT { Length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+        GetWindowPlacement(hwnd, ref placement);
+        return (placement.Flags & restoreToMaximized) != 0 ? SW_RESTORE : SW_SHOWNOACTIVATE;
+    }
 
     public static MONITORINFO GetMonitorInfo(IntPtr monitor)
     {

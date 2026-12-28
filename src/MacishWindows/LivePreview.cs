@@ -51,7 +51,7 @@ public sealed class LivePreview : FrameworkElement
         set => SetValue(EdgeProperty, value);
     }
 
-    /// <summary>Picks up source windows that were resized, minimized or restored.</summary>
+    /// <summary>Picks up source windows that were resized.</summary>
     public static void RepositionAll()
     {
         foreach (LivePreview preview in Active)
@@ -90,10 +90,10 @@ public sealed class LivePreview : FrameworkElement
         double cardScale = area.Height / ActualHeight;
         area.Transform(toPixels);
 
-        // Minimized windows have no picture, so they get just an icon.
+        // Minimized windows still have a picture: how they looked before.
         CardSlot slot = (DataContext as WindowItem)?.Slot ?? new CardSlot(0, 1, 0, 1);
         bool visible = Native.DwmQueryThumbnailSourceSize(_thumbnail, out Native.SIZE size) == 0 && slot.PreviewDepth >= 0
-            && size.Width > 0 && size.Height > 0 && !Native.IsIconic(Source);
+            && size.Width > 0 && size.Height > 0;
 
         Native.RECT rect = _lastRect;
         if (visible)

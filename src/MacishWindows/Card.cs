@@ -41,13 +41,11 @@ public sealed class Card : INotifyPropertyChanged
                 Windows.Add(known.GetValueOrDefault(hwnd) ?? new WindowItem(hwnd));
         }
 
-        int previews = Math.Min(Windows.Count(item => !Native.IsIconic(item.Handle)), MaxPreviews);
-        int depth = 0;
+        int previews = Math.Min(Windows.Count, MaxPreviews);
         for (int i = 0; i < Windows.Count; i++)
         {
-            WindowItem item = Windows[Windows.Count - 1 - i]; // Front to back.
-            bool hasPreview = !Native.IsIconic(item.Handle) && depth < previews;
-            item.Slot = new CardSlot(hasPreview ? depth++ : -1, previews, i, Windows.Count);
+            // Front to back.
+            Windows[Windows.Count - 1 - i].Slot = new CardSlot(i < previews ? i : -1, previews, i, Windows.Count);
         }
 
         string title = string.Join(", ", Group.Open.Select(Native.GetTitle));

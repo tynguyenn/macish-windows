@@ -12,7 +12,7 @@ using System.Windows.Threading;
 namespace MacishWindows;
 
 /// <summary>
-/// The strip on one side of the main monitor. By default it stays out while nothing
+/// The strip on one side of a monitor. By default it stays out while nothing
 /// covers it, and otherwise hides until the mouse touches that edge of the screen.
 /// </summary>
 public partial class SidebarWindow : Window
@@ -25,16 +25,18 @@ public partial class SidebarWindow : Window
 
     private readonly AppSettings _settings;
     private readonly IconLayer _icons;
-    private readonly WindowTracker _tracker = new();
+    private readonly IntPtr _monitor;
+    private readonly WindowTracker _tracker;
     private readonly ObservableCollection<Card> _cards = new();
     private readonly ObservableCollection<WindowItem> _items = new(); // Every window on every card, for the icon layer.
     private readonly DispatcherTimer _mouseTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
-    private readonly DispatcherTimer _windowTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly DispatcherTimer _windowTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly Stopwatch _slideClock = new();
 
     private IntPtr _hwnd;
-    private Native.RECT _screen; // Whole main monitor.
+    private Native.RECT _screen; // The whole monitor.
     private Native.RECT _strip;  // Where the sidebar sits when fully out.
+    private bool _edgeShared;    // Whether another monitor continues past that edge.
     private int _edgeWidth = 1;  // How close to the edge, in pixels, the mouse has to get.
     private long _stayOutUntil;  // Compared with Environment.TickCount64.
     private bool _covered, _fullscreen;
@@ -45,18 +47,15 @@ public partial class SidebarWindow : Window
     private double _shown;       // 0 = hidden, 1 = fully out.
     private double _slideFrom, _slideTo;
 
-    public SidebarWindow(AppSettings settings)
+    public SidebarWindow(AppSettings settings, IntPtr monitor)
     {
         _settings = settings;
+        _monitor = monitor;
+        _tracker = new WindowTracker(monitor);
         InitializeComponent();
         DataContext = settings;
         Cards.ItemsSource = _cards;
-        _settings.PropertyChanged += (_, _) =>
-        {
-            _stayOutUntil = Environment.TickCount64 + PreviewMilliseconds;
-            ApplyBackground();
-            RefreshWindows();
-        };
+        _settings.PropertyChanged += OnSettingsChanged;
         _icons = new IconLayer(_items);
         ContentRendered += (_, _) =>
         {
@@ -65,6 +64,9 @@ public partial class SidebarWindow : Window
             MoveStrip(); // WPF shows windows on startup, even if they should be hidden.
         };
     }
+
+    /// <summary>With no sidebar to bring them back from, windows shouldn't be put away.</summary>
+    private bool OneGroupAtATime => _settings.OneGroupAtATime && _settings.SidebarEnabled;
 
     private double CardScale => _settings.CardSize switch
     {
@@ -109,6 +111,24 @@ public partial class SidebarWindow : Window
         _mouseTimer.Start();
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        _windowTimer.Stop();
+        _mouseTimer.Stop();
+        _settings.PropertyChanged -= OnSettingsChanged;
+        _tracker.RestoreAll();
+    }
+
+    private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        _stayOutUntil = Environment.TickCount64 + PreviewMilliseconds;
+        ApplyBackground();
+        if (!OneGroupAtATime)
+            _tracker.RestoreAll();
+        RefreshWindows();
+    }
+
     private void ApplyBackground()
     {
         int backdrop = _settings.Background == SidebarBackground.Frosted ? Native.DWMSBT_TRANSIENTWINDOW : Native.DWMSBT_NONE;
@@ -132,7 +152,7 @@ public partial class SidebarWindow : Window
         if (_ghost is not null)
             return; // Keep the cards still during a drag.
         UpdateScreen();
-        _tracker.Refresh();
+        _tracker.Refresh(OneGroupAtATime);
         _covered = _tracker.IsCovered(_strip);
         _fullscreen = IsForegroundFullscreen();
         SyncCards();
@@ -141,7 +161,7 @@ public partial class SidebarWindow : Window
 
     private void UpdateScreen()
     {
-        Native.MONITORINFO info = Native.GetMonitorInfo(Native.GetPrimaryMonitor());
+        Native.MONITORINFO info = Native.GetMonitorInfo(_monitor);
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         int width = (int)Math.Round(StripWidth * CardScale * scale);
         var strip = info.Work;
@@ -157,8 +177,10 @@ public partial class SidebarWindow : Window
             X = _settings.Side == SidebarSide.Left ? _screen.Left - 1 : _screen.Right,
             Y = (_screen.Top + _screen.Bottom) / 2,
         };
-        bool shared = Native.MonitorFromPoint(beyondEdge, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero;
-        _edgeWidth = shared ? 8 : 2;
+        _edgeShared = Native.MonitorFromPoint(beyondEdge, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero;
+        _edgeWidth = _edgeShared ? 8 : 2;
+        // While growing, show the part of the cards nearest the middle of the screen first.
+        Strip.HorizontalAlignment = _edgeShared && _settings.Side == SidebarSide.Left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 
         if (strip.Equals(_strip))
             return;
@@ -263,16 +285,12 @@ public partial class SidebarWindow : Window
         _moving = true;
         int visible = (int)Math.Round(_strip.Width * _shown);
         int x = _strip.Left, width = _strip.Width;
-        if (_settings.Side == SidebarSide.Left)
-        {
-            x = _strip.Left - (_strip.Width - visible);
-        }
-        else
-        {
-            // Grow from the edge instead of moving, which would slide it across a monitor on the right.
+        if (_edgeShared)
+            width = Math.Max(visible, 1); // Grow from the edge, or it would slide across the next monitor.
+        if (_settings.Side == SidebarSide.Right)
             x = _strip.Right - visible;
-            width = Math.Max(visible, 1);
-        }
+        else if (!_edgeShared)
+            x = _strip.Left - (_strip.Width - visible);
         uint visibility = visible > 0 ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW;
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _strip.Top, width, _strip.Height, Native.SWP_NOACTIVATE | visibility);
         int offset = _settings.Side == SidebarSide.Left ? visible - _strip.Width : _strip.Width - visible;
@@ -290,7 +308,10 @@ public partial class SidebarWindow : Window
     private void OnCardClick(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is Card card)
-            WindowTracker.BringForward(card.Group);
+        {
+            _tracker.Activate(card.Group);
+            RefreshWindows();
+        }
     }
 
     private void OnCardRightClick(object sender, MouseButtonEventArgs e)
@@ -346,11 +367,11 @@ public partial class SidebarWindow : Window
         Mouse.Capture(null);
 
         Native.GetCursorPos(out Native.POINT mouse);
-        bool onMainMonitor = Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONULL) == Native.GetPrimaryMonitor();
+        bool onThisMonitor = Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONULL) == _monitor;
         bool overStrip = mouse.X >= _strip.Left && mouse.X < _strip.Right;
         if (target is not null && target != dragged)
             _tracker.Combine(dragged.Group, target.Group);
-        else if (onMainMonitor && !overStrip)
+        else if (onThisMonitor && !overStrip)
             _tracker.AddToStage(dragged.Group);
         RefreshWindows();
     }
