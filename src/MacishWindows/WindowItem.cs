@@ -8,30 +8,33 @@ using System.Windows.Media.Imaging;
 
 namespace MacishWindows;
 
-/// <summary>One open window, as shown on a sidebar card.</summary>
+/// <summary>One open window on a sidebar card.</summary>
 public sealed class WindowItem : INotifyPropertyChanged
 {
-    private string _title;
     private Rect _iconBounds;
-    private bool _isHovered;
+    private bool _isHovered, _isDragged;
 
-    public WindowItem(IntPtr handle, string title)
+    public WindowItem(IntPtr handle)
     {
         Handle = handle;
-        _title = title;
         Icon = LoadIcon(handle);
     }
 
     public IntPtr Handle { get; }
     public ImageSource? Icon { get; }
 
-    /// <summary>Not shown on the card, but screen readers use it.</summary>
-    public string Title { get => _title; set => Set(ref _title, value); }
+    public CardSlot Slot { get; set; } = new(0, 1, 0, 1);
 
     /// <summary>Where the app icon goes, measured from the sidebar's top left corner.</summary>
     public Rect IconBounds { get => _iconBounds; set => Set(ref _iconBounds, value); }
 
     public bool IsHovered { get => _isHovered; set => Set(ref _isHovered, value); }
+
+    /// <summary>While its copy follows the mouse, the card itself is left empty.</summary>
+    public bool IsDragged { get => _isDragged; set => Set(ref _isDragged, value); }
+
+    /// <summary>Where the preview is, in pixels from the sidebar's top left corner.</summary>
+    internal Native.RECT PreviewBounds { get; set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Windows;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace MacishWindows;
@@ -11,6 +14,8 @@ public partial class App : Application
     private Forms.NotifyIcon? _tray;
     private AppSettings _settings = null!;
     private SettingsWindow? _settingsWindow;
+    private WindowDragWatcher? _drags;
+    private readonly Dictionary<IntPtr, SidebarWindow> _sidebars = new(); // One per monitor.
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -47,11 +52,35 @@ public partial class App : Application
                 OpenSettings();
         };
 
-        new SidebarWindow(_settings).Show();
+        _drags = new WindowDragWatcher();
+        UpdateSidebars();
+        SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
+    }
+
+    private void OnDisplaysChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(UpdateSidebars);
+
+    /// <summary>Adds and removes sidebars as monitors come and go. Others keep their groups.</summary>
+    private void UpdateSidebars()
+    {
+        List<IntPtr> monitors = Native.GetMonitors();
+        foreach (IntPtr gone in _sidebars.Keys.Except(monitors).ToList())
+        {
+            _sidebars[gone].Close();
+            _sidebars.Remove(gone);
+        }
+        foreach (IntPtr added in monitors.Except(_sidebars.Keys).ToList())
+        {
+            _sidebars[added] = new SidebarWindow(_settings, _drags!, added);
+            _sidebars[added].Show();
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
+        foreach (SidebarWindow sidebar in _sidebars.Values)
+            sidebar.Close(); // Brings back the windows it put away.
+        _drags?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
     }

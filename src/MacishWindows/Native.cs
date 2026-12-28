@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -60,31 +61,61 @@ internal static class Native
     public const long WS_EX_TOOLWINDOW = 0x80;
     public const long WS_EX_APPWINDOW = 0x40000;
     public const long WS_EX_NOACTIVATE = 0x08000000;
+    public const long WS_EX_LAYERED = 0x80000;
+
+    public const uint LWA_ALPHA = 0x2;
+    public const uint RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_ALLCHILDREN = 0x80, RDW_FRAME = 0x400;
+    [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint color, out byte alpha, out uint flags);
+    [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint color, byte alpha, uint flags);
+    [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, uint flags);
 
     public const uint GW_OWNER = 4;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
-    public const uint MONITOR_DEFAULTTOPRIMARY = 1;
     public const uint MONITOR_DEFAULTTONULL = 0;
+    public const int SW_SHOWNORMAL = 1;
+    public const int SW_SHOWMAXIMIZED = 3;
+    public const int SW_SHOWNOACTIVATE = 4;
+    public const int SW_MINIMIZE = 6;
+    public const int SW_SHOWMINNOACTIVE = 7;
     public const int SW_RESTORE = 9;
 
     public const int WM_NCACTIVATE = 0x86;
     public const uint ASFW_ANY = uint.MaxValue;
+    public const uint SWP_NOSIZE = 0x1;
+    public const uint SWP_NOMOVE = 0x2;
+    public const uint SWP_NOZORDER = 0x4;
     public const uint SWP_NOACTIVATE = 0x10;
     public const uint SWP_SHOWWINDOW = 0x40;
     public const uint SWP_HIDEWINDOW = 0x80;
+    public const uint SWP_ASYNCWINDOWPOS = 0x4000;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
+    public static readonly IntPtr HWND_BOTTOM = new(1);
 
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    public const int DWMWCP_ROUND = 2;
     public const int DWMSBT_NONE = 1;
     public const int DWMSBT_TRANSIENTWINDOW = 3; // acrylic
+
+    private delegate bool EnumMonitorsProc(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, EnumMonitorsProc callback, IntPtr lParam);
+
+    public const int WPF_RESTORETOMAXIMIZED = 2;
+    [DllImport("user32.dll")] private static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT placement);
+
+    public delegate void WinEventProc(IntPtr hook, uint message, IntPtr hwnd, int objectId, int childId, uint thread, uint time);
+    [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc callback, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
 
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] public static extern IntPtr DefWindowProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
@@ -139,7 +170,56 @@ internal static class Native
         return rect;
     }
 
-    public static IntPtr GetPrimaryMonitor() => MonitorFromPoint(default, MONITOR_DEFAULTTOPRIMARY);
+    public static List<IntPtr> GetMonitors()
+    {
+        var monitors = new List<IntPtr>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
+        {
+            monitors.Add(monitor);
+            return true;
+        }, IntPtr.Zero);
+        return monitors;
+    }
+
+    public static WINDOWPLACEMENT GetPlacement(IntPtr hwnd)
+    {
+        var placement = new WINDOWPLACEMENT { Length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+        GetWindowPlacement(hwnd, ref placement);
+        return placement;
+    }
+
+    /// <summary>Un-minimizes a window straight into the given place on screen.</summary>
+    public static void OpenAt(IntPtr hwnd, RECT bounds)
+    {
+        if (IsHungAppWindow(hwnd))
+            return; // Waiting for a frozen app would freeze us too.
+
+        // Placements are measured from the corner of the work area, not of the screen.
+        MONITORINFO info = GetMonitorInfo(MonitorFromRect(ref bounds, MONITOR_DEFAULTTONEAREST));
+        int dx = info.Work.Left - info.Monitor.Left, dy = info.Work.Top - info.Monitor.Top;
+        WINDOWPLACEMENT placement = GetPlacement(hwnd);
+        placement.Flags = 0;
+        placement.ShowCmd = SW_SHOWNORMAL;
+        placement.NormalPosition = new RECT
+        {
+            Left = bounds.Left - dx, Top = bounds.Top - dy, Right = bounds.Right - dx, Bottom = bounds.Bottom - dy,
+        };
+        SetWindowPlacement(hwnd, ref placement);
+    }
+
+    /// <summary>
+    /// Makes a WPF window see-through without AllowsTransparency, which would rule out live previews.
+    /// </summary>
+    public static void MakeClear(System.Windows.Interop.HwndSource window)
+    {
+        window.CompositionTarget.BackgroundColor = System.Windows.Media.Colors.Transparent;
+        var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        DwmExtendFrameIntoClientArea(window.Handle, ref margins);
+    }
+
+    /// <summary>How to un-minimize a window without giving it focus, unless it was maximized.</summary>
+    public static int GetRestoreCommand(IntPtr hwnd) =>
+        (GetPlacement(hwnd).Flags & WPF_RESTORETOMAXIMIZED) != 0 ? SW_RESTORE : SW_SHOWNOACTIVATE;
 
     public static MONITORINFO GetMonitorInfo(IntPtr monitor)
     {

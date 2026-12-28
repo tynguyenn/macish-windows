@@ -29,6 +29,9 @@
                     </Image.Effect>
                 </Image>
                 <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsDragged}" Value="True">
+                        <Setter TargetName="AppIcon" Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding IsHovered}" Value="True">
                         <DataTrigger.EnterActions>
                             <BeginStoryboard>

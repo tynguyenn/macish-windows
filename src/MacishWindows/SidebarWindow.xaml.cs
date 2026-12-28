@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -11,7 +12,7 @@ using System.Windows.Threading;
 namespace MacishWindows;
 
 /// <summary>
-/// The strip on one side of the main monitor. By default it stays out while nothing
+/// The strip on one side of a monitor. By default it stays out while nothing
 /// covers it, and otherwise hides until the mouse touches that edge of the screen.
 /// </summary>
 public partial class SidebarWindow : Window
@@ -19,38 +20,49 @@ public partial class SidebarWindow : Window
     private const double StripWidth = 186;
     private const int LingerMilliseconds = 900;   // Time to get back after the mouse slips off.
     private const int PreviewMilliseconds = 2500; // Shows the result of a settings change.
+    private const double PreviewWidth = 168, PreviewHeight = 104;
+    private const int DragThreshold = 8;          // Pixels to move before a click becomes a drag.
     private const double CardHeight = 132; // One card with its padding, used to work out how many fit.
 
     private readonly AppSettings _settings;
     private readonly IconLayer _icons;
-    private readonly WindowTracker _tracker = new();
-    private readonly ObservableCollection<WindowItem> _items = new();
+    private readonly IntPtr _monitor;
+    private readonly WindowDragWatcher _drags;
+    private readonly WindowTracker _tracker;
+    private readonly ObservableCollection<Card> _cards = new();
+    private readonly ObservableCollection<WindowItem> _items = new(); // Every window on every card, for the icon layer.
     private readonly DispatcherTimer _mouseTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
-    private readonly DispatcherTimer _windowTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly DispatcherTimer _windowTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly Stopwatch _slideClock = new();
 
     private IntPtr _hwnd;
-    private Native.RECT _screen; // Whole main monitor.
-    private Native.RECT _strip;  // Where the sidebar sits when fully out.
+    private Native.RECT _screen; // The whole monitor.
+    private Native.RECT _strip;  // The full-height area where windows can be dropped.
+    private Native.RECT _box;    // The part with cards. Only this blocks clicks to what's underneath.
+    private bool _edgeShared;    // Whether another monitor continues past that edge.
     private int _edgeWidth = 1;  // How close to the edge, in pixels, the mouse has to get.
     private long _stayOutUntil;  // Compared with Environment.TickCount64.
     private bool _covered, _fullscreen;
+    private Card? _dragged;
+    private Native.POINT _dragStart;
+    private DragGhost? _ghost;   // Only exists while a card is dragged.
+    private DragGhost? _incoming; // Stands in for a window dragged over the sidebar.
+    private WindowVeil? _veil;    // Hides that window meanwhile.
     private bool _sliding, _moving;
     private double _shown;       // 0 = hidden, 1 = fully out.
     private double _slideFrom, _slideTo;
 
-    public SidebarWindow(AppSettings settings)
+    internal SidebarWindow(AppSettings settings, WindowDragWatcher drags, IntPtr monitor)
     {
         _settings = settings;
+        _monitor = monitor;
+        _drags = drags;
+        _drags.Dropped += OnWindowDropped;
+        _tracker = new WindowTracker(monitor);
         InitializeComponent();
         DataContext = settings;
-        Cards.ItemsSource = _items;
-        _settings.PropertyChanged += (_, _) =>
-        {
-            _stayOutUntil = Environment.TickCount64 + PreviewMilliseconds;
-            ApplyBackground();
-            RefreshWindows();
-        };
+        Cards.ItemsSource = _cards;
+        _settings.PropertyChanged += OnSettingsChanged;
         _icons = new IconLayer(_items);
         ContentRendered += (_, _) =>
         {
@@ -59,6 +71,9 @@ public partial class SidebarWindow : Window
             MoveStrip(); // WPF shows windows on startup, even if they should be hidden.
         };
     }
+
+    /// <summary>With no sidebar to bring them back from, windows shouldn't be put away.</summary>
+    private bool OneGroupAtATime => _settings.OneGroupAtATime && _settings.SidebarEnabled;
 
     private double CardScale => _settings.CardSize switch
     {
@@ -87,10 +102,8 @@ public partial class SidebarWindow : Window
 
         // A see-through window. Live previews need a normal window, so AllowsTransparency isn't an option.
         HwndSource source = HwndSource.FromHwnd(_hwnd)!;
-        source.CompositionTarget.BackgroundColor = Colors.Transparent;
+        Native.MakeClear(source);
         source.AddHook(KeepGlassActive);
-        var margins = new Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-        Native.DwmExtendFrameIntoClientArea(_hwnd, ref margins);
         int dark = 1;
         Native.DwmSetWindowAttribute(_hwnd, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
         ApplyBackground();
@@ -101,6 +114,26 @@ public partial class SidebarWindow : Window
         MoveStrip();
         _windowTimer.Start();
         _mouseTimer.Start();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        _windowTimer.Stop();
+        _mouseTimer.Stop();
+        _settings.PropertyChanged -= OnSettingsChanged;
+        _drags.Dropped -= OnWindowDropped;
+        EndIncoming();
+        _tracker.RestoreAll();
+    }
+
+    private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        _stayOutUntil = Environment.TickCount64 + PreviewMilliseconds;
+        ApplyBackground();
+        if (!OneGroupAtATime)
+            _tracker.RestoreAll();
+        RefreshWindows();
     }
 
     private void ApplyBackground()
@@ -123,17 +156,20 @@ public partial class SidebarWindow : Window
 
     private void RefreshWindows()
     {
+        if (_ghost is not null)
+            return; // Keep the cards still during a drag.
         UpdateScreen();
-        _tracker.Refresh();
-        _covered = _tracker.IsCovered(_strip);
+        _tracker.Refresh(OneGroupAtATime && _drags.Window == IntPtr.Zero); // Never put a window away mid-drag.
         _fullscreen = IsForegroundFullscreen();
         SyncCards();
+        FitToCards();
+        _covered = _tracker.IsCovered(_box);
         LivePreview.RepositionAll();
     }
 
     private void UpdateScreen()
     {
-        Native.MONITORINFO info = Native.GetMonitorInfo(Native.GetPrimaryMonitor());
+        Native.MONITORINFO info = Native.GetMonitorInfo(_monitor);
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         int width = (int)Math.Round(StripWidth * CardScale * scale);
         var strip = info.Work;
@@ -149,15 +185,38 @@ public partial class SidebarWindow : Window
             X = _settings.Side == SidebarSide.Left ? _screen.Left - 1 : _screen.Right,
             Y = (_screen.Top + _screen.Bottom) / 2,
         };
-        bool shared = Native.MonitorFromPoint(beyondEdge, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero;
-        _edgeWidth = shared ? 8 : 2;
+        _edgeShared = Native.MonitorFromPoint(beyondEdge, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero;
+        _edgeWidth = _edgeShared ? 8 : 2;
+        // While growing, show the part of the cards nearest the middle of the screen first.
+        Strip.HorizontalAlignment = _edgeShared && _settings.Side == SidebarSide.Left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 
         if (strip.Equals(_strip))
             return;
         _strip = strip;
         Strip.Width = StripWidth;
         Strip.LayoutTransform = new ScaleTransform(CardScale, CardScale);
+    }
+
+    /// <summary>Makes the window only as tall as its cards, so everything above and below stays clickable.</summary>
+    private void FitToCards()
+    {
+        double height = Math.Max(_cards.Count, 1) * CardHeight; // Room for one, in case a window is dropped here.
+        if (MoreText.Visibility == Visibility.Visible)
+        {
+            MoreText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            height += MoreText.DesiredSize.Height;
+        }
+        int pixels = (int)Math.Ceiling(height * CardScale * VisualTreeHelper.GetDpi(this).DpiScaleY);
+        pixels = Math.Min(pixels, _strip.Height);
+
+        Native.RECT box = _strip;
+        box.Top += (_strip.Height - pixels) / 2;
+        box.Bottom = box.Top + pixels;
+        if (box.Equals(_box))
+            return;
+        _box = box;
         MoveStrip();
+        UpdateLayout(); // Right away, or the cards would be out of place for a frame.
     }
 
     /// <summary>True for games and full-screen video, where the sidebar should stay away.</summary>
@@ -174,37 +233,44 @@ public partial class SidebarWindow : Window
     {
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
         int fits = Math.Max(1, (int)(_strip.Height / scale / (CardHeight * CardScale)));
-        List<IntPtr> wanted = _tracker.Waiting.Take(fits).ToList();
+        List<WindowGroup> waiting = _tracker.Waiting.Where(group => group.Open.Count > 0).ToList();
+        List<WindowGroup> wanted = waiting.Take(fits).ToList();
 
-        for (int i = _items.Count - 1; i >= 0; i--)
+        for (int i = _cards.Count - 1; i >= 0; i--)
         {
-            if (!wanted.Contains(_items[i].Handle))
-                _items.RemoveAt(i);
+            if (!wanted.Contains(_cards[i].Group))
+                _cards.RemoveAt(i);
         }
 
         for (int i = 0; i < wanted.Count; i++)
         {
-            string title = Native.GetTitle(wanted[i]);
-            int current = IndexOfCard(wanted[i]);
+            Card? card = _cards.FirstOrDefault(card => card.Group == wanted[i]);
+            if (card is null)
+                _cards.Insert(i, card = new Card(wanted[i]));
+            else if (_cards.IndexOf(card) != i)
+                _cards.Move(_cards.IndexOf(card), i);
+            card.Update();
+        }
+
+        List<WindowItem> items = _cards.SelectMany(card => card.Windows).ToList();
+        // Change only what's different. Rebuilding the whole list could make every icon blink.
+        for (int i = _items.Count - 1; i >= 0; i--)
+        {
+            if (!items.Contains(_items[i]))
+                _items.RemoveAt(i);
+        }
+        for (int i = 0; i < items.Count; i++)
+        {
+            int current = _items.IndexOf(items[i]);
             if (current < 0)
-                _items.Insert(i, new WindowItem(wanted[i], title));
+                _items.Insert(i, items[i]);
             else if (current != i)
                 _items.Move(current, i);
-            _items[i].Title = title;
         }
 
-        int hidden = _tracker.Waiting.Count - wanted.Count;
-        MoreText.Text = hidden > 0 ? $"+{hidden} more" : "";
-    }
-
-    private int IndexOfCard(IntPtr hwnd)
-    {
-        for (int i = 0; i < _items.Count; i++)
-        {
-            if (_items[i].Handle == hwnd)
-                return i;
-        }
-        return -1;
+        int hidden = waiting.Count - wanted.Count;
+        MoreText.Text = $"+{hidden} more";
+        MoreText.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateVisibility()
@@ -215,13 +281,24 @@ public partial class SidebarWindow : Window
             ? mouse.X >= _strip.Left && mouse.X < _strip.Left + _edgeWidth
             : mouse.X < _strip.Right && mouse.X >= _strip.Right - _edgeWidth);
         bool overStrip = inRows && mouse.X >= _strip.Left && mouse.X < _strip.Right;
+        bool overCards = overStrip && mouse.Y >= _box.Top && mouse.Y < _box.Bottom;
         bool isOut = _slideTo > 0;
 
+        bool windowDrag = _drags.IsMoving;
         long now = Environment.TickCount64;
-        if (atEdge || (isOut && overStrip))
+        if (atEdge || (isOut && (overCards || (windowDrag && overStrip))) || _ghost is not null)
             _stayOutUntil = Math.Max(_stayOutUntil, now + LingerMilliseconds);
 
-        bool show = _settings.SidebarEnabled && _items.Count > 0 && !_fullscreen
+        // An empty sidebar still has to come out when a window is dragged to it.
+        bool hasUse = _cards.Count > 0 || (windowDrag && overStrip);
+        bool canDrop = windowDrag && isOut && overStrip;
+        DropHint.Visibility = canDrop ? Visibility.Visible : Visibility.Collapsed;
+        if (canDrop && _incoming is null && WindowTracker.IsAppWindow(_drags.Window))
+            ShrinkIncoming(mouse);
+        else if (!windowDrag)
+            EndIncoming();
+
+        bool show = _settings.SidebarEnabled && hasUse && !_fullscreen
             && (_settings.AlwaysVisible || !_covered || now < _stayOutUntil);
         if (show != isOut)
             SlideTo(show ? 1 : 0);
@@ -259,33 +336,254 @@ public partial class SidebarWindow : Window
         _moving = true;
         int visible = (int)Math.Round(_strip.Width * _shown);
         int x = _strip.Left, width = _strip.Width;
-        if (_settings.Side == SidebarSide.Left)
-        {
-            x = _strip.Left - (_strip.Width - visible);
-        }
-        else
-        {
-            // Grow from the edge instead of moving, which would slide it across a monitor on the right.
+        if (_edgeShared)
+            width = Math.Max(visible, 1); // Grow from the edge, or it would slide across the next monitor.
+        if (_settings.Side == SidebarSide.Right)
             x = _strip.Right - visible;
-            width = Math.Max(visible, 1);
-        }
+        else if (!_edgeShared)
+            x = _strip.Left - (_strip.Width - visible);
         uint visibility = visible > 0 ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW;
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _strip.Top, width, _strip.Height, Native.SWP_NOACTIVATE | visibility);
+        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _box.Top, width, _box.Height, Native.SWP_NOACTIVATE | visibility);
         int offset = _settings.Side == SidebarSide.Left ? visible - _strip.Width : _strip.Width - visible;
-        _icons.Place(_strip, offset, visible > 0);
+        _icons.Place(_box, offset, visible > 0);
         _moving = false;
     }
 
-    private void OnCardHover(object sender, System.Windows.Input.MouseEventArgs e)
+    private void OnCardHover(object sender, MouseEventArgs e)
     {
-        var card = (FrameworkElement)sender;
-        if (card.DataContext is WindowItem item)
-            item.IsHovered = card.IsMouseOver;
+        var element = (FrameworkElement)sender;
+        if (_ghost is null && element.DataContext is Card card)
+            card.SetHovered(element.IsMouseOver);
     }
 
     private void OnCardClick(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is WindowItem item)
-            WindowTracker.BringForward(item.Handle);
+        if (((FrameworkElement)sender).DataContext is Card card)
+        {
+            _tracker.Activate(card.Group);
+            RefreshWindows();
+        }
+    }
+
+    private void OnCardRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not Card card)
+            return;
+        _tracker.Separate(card.Group);
+        RefreshWindows();
+    }
+
+    // Dragging a card: onto another card groups them, and into the screen adds it to the windows in use.
+
+    protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseLeftButtonDown(e);
+        Native.GetCursorPos(out _dragStart);
+        _dragged = CardAt(_dragStart);
+    }
+
+    protected override void OnPreviewMouseMove(MouseEventArgs e)
+    {
+        base.OnPreviewMouseMove(e);
+        if (_dragged is null || e.LeftButton != MouseButtonState.Pressed)
+            return;
+        Native.GetCursorPos(out Native.POINT mouse);
+        if (_ghost is null && Math.Abs(mouse.X - _dragStart.X) < DragThreshold && Math.Abs(mouse.Y - _dragStart.Y) < DragThreshold)
+            return;
+        ContinueDrag(mouse);
+    }
+
+    protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseLeftButtonUp(e);
+        if (_ghost is null)
+        {
+            _dragged = null; // A plain click.
+            return;
+        }
+        e.Handled = true;
+        Native.GetCursorPos(out Native.POINT mouse);
+        FinishDrag(mouse);
+        Mouse.Capture(null);
+    }
+
+    private void ContinueDrag(Native.POINT mouse)
+    {
+        if (_dragged?.Windows.LastOrDefault() is not WindowItem front)
+            return;
+        if (_ghost is null)
+        {
+            Native.GetWindowRect(_hwnd, out Native.RECT origin);
+            Native.RECT card = front.PreviewBounds;
+            card.Left += origin.Left;
+            card.Right += origin.Left;
+            card.Top += origin.Top;
+            card.Bottom += origin.Top;
+            var size = new Native.SIZE { Width = card.Width, Height = card.Height };
+            _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, startsFullSize: false, IsOverStrip);
+            _ghost.Show();
+            _dragged.SetHovered(false);
+            _dragged.SetDragged(true);
+            LivePreview.RepositionAll();
+        }
+
+        Card? target = CardAt(mouse);
+        foreach (Card card in _cards)
+            card.SetHovered(card == target && card != _dragged);
+    }
+
+    private void FinishDrag(Native.POINT mouse)
+    {
+        if (_dragged is not Card dragged || _ghost is not DragGhost ghost)
+            return;
+        Card? target = CardAt(mouse);
+        if (IsOverStrip(mouse))
+        {
+            EndDrag();
+            if (target is not null && target != dragged)
+                _tracker.Combine(dragged.Group, target.Group);
+        }
+        else
+        {
+            OpenDropped(dragged.Group, ghost, mouse);
+            _ghost = null; // It closes by itself, once the window is open.
+            ghost.CloseAfterDrop();
+            RefreshWindows(); // Remove the card before ending the drag, or its icon would flash back.
+            EndDrag();
+        }
+        RefreshWindows();
+    }
+
+    private void OpenDropped(WindowGroup group, DragGhost ghost, Native.POINT mouse)
+    {
+        if (group.Open.Count == 0)
+            return;
+        IntPtr front = group.Open[0];
+        Native.RECT bounds = ghost.GetDropBounds(mouse);
+
+        if (Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST) == _monitor)
+        {
+            // Maximized windows fill the screen wherever they're dropped.
+            if (Native.GetRestoreCommand(front) != Native.SW_RESTORE)
+                Native.OpenAt(front, bounds);
+            _tracker.AddToStage(group);
+            return;
+        }
+
+        _tracker.Release(group);
+        foreach (IntPtr hwnd in Enumerable.Reverse(group.Open))
+        {
+            // The rest of the group opens behind the first window, each a little further down.
+            int offset = 32 * group.Open.IndexOf(hwnd);
+            Native.RECT own = Native.GetPlacement(hwnd).NormalPosition;
+            Native.OpenAt(hwnd, new Native.RECT
+            {
+                Left = bounds.Left + offset,
+                Top = bounds.Top + offset,
+                Right = bounds.Left + offset + own.Width,
+                Bottom = bounds.Top + offset + own.Height,
+            });
+        }
+        Native.SetForegroundWindow(front);
+    }
+
+    private bool IsOverStrip(Native.POINT point) =>
+        point.X >= _strip.Left && point.X < _strip.Right && point.Y >= _strip.Top && point.Y < _strip.Bottom;
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        EndDrag();
+    }
+
+    /// <summary>A window let go over the sidebar goes into it.</summary>
+    private void OnWindowDropped()
+    {
+        IntPtr hwnd = _drags.Window;
+        Native.GetCursorPos(out Native.POINT mouse);
+        DropHint.Visibility = Visibility.Collapsed;
+        if (_slideTo == 0 || !IsOverStrip(mouse) || !_drags.IsMoving || !WindowTracker.IsAppWindow(hwnd))
+        {
+            EndIncoming();
+            return;
+        }
+
+        Native.RECT bounds = _drags.StartBounds;
+        if (_drags.StartMonitor != _monitor)
+            CenterOnMonitor(ref bounds); // It came from another monitor, so it can't go back there.
+        _tracker.SendToSidebar(hwnd, bounds, _drags.StartedMaximized);
+        RefreshWindows();
+        EndIncoming(liftVeilLater: true);
+    }
+
+    /// <summary>
+    /// Swaps a window that's being dragged for a copy that shrinks to card size, to show it can be
+    /// dropped. The window itself can't be resized while its own app is busy moving it.
+    /// </summary>
+    private void ShrinkIncoming(Native.POINT mouse)
+    {
+        IntPtr hwnd = _drags.Window;
+        Native.RECT held = Native.GetVisibleBounds(hwnd);
+        if (held.Width <= 0 || held.Height <= 0)
+            return;
+        // The same fit as a card's preview.
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double fit = Math.Min(PreviewWidth / held.Width, PreviewHeight / held.Height) * CardScale * dpi;
+        var size = new Native.SIZE { Width = (int)Math.Round(held.Width * fit), Height = (int)Math.Round(held.Height * fit) };
+
+        _incoming = new DragGhost(hwnd, null, size, held, mouse, startsFullSize: true, IsOverStrip);
+        _incoming.Shown += () => _veil ??= WindowVeil.TryCreate(hwnd);
+        _incoming.FullSize += () => EndIncoming(); // Pulled away again, so the real window takes over.
+        _incoming.Show();
+    }
+
+    private async void EndIncoming(bool liftVeilLater = false)
+    {
+        if (_incoming is null)
+            return;
+        DragGhost ghost = _incoming;
+        WindowVeil? veil = _veil;
+        _incoming = null;
+        _veil = null;
+        if (liftVeilLater)
+        {
+            ghost.Close();
+            await System.Threading.Tasks.Task.Delay(400); // Stay hidden until the window has finished minimizing.
+        }
+        veil?.Dispose();
+        ghost.Close();
+    }
+
+    private void CenterOnMonitor(ref Native.RECT rect)
+    {
+        Native.RECT work = Native.GetMonitorInfo(_monitor).Work;
+        int width = Math.Min(rect.Width, work.Width), height = Math.Min(rect.Height, work.Height);
+        rect.Left = work.Left + (work.Width - width) / 2;
+        rect.Top = work.Top + (work.Height - height) / 2;
+        rect.Right = rect.Left + width;
+        rect.Bottom = rect.Top + height;
+    }
+
+    private void EndDrag()
+    {
+        if (_dragged is null)
+            return;
+        // A card that's already gone stays empty, or it would flash back for a frame.
+        if (_cards.Contains(_dragged))
+            _dragged.SetDragged(false);
+        _dragged = null;
+        _ghost?.Close();
+        _ghost = null;
+        LivePreview.RepositionAll();
+        foreach (Card card in _cards)
+            card.SetHovered(false);
+    }
+
+    private Card? CardAt(Native.POINT mouse)
+    {
+        var element = InputHitTest(PointFromScreen(new Point(mouse.X, mouse.Y))) as DependencyObject;
+        while (element is not null and not System.Windows.Controls.Button)
+            element = VisualTreeHelper.GetParent(element);
+        return (element as FrameworkElement)?.DataContext as Card;
     }
 }

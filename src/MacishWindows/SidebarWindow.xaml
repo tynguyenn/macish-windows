@@ -8,35 +8,50 @@
 
     <!-- The app icons are in IconLayer, because nothing here can draw over a live preview. -->
     <Grid x:Name="Strip" HorizontalAlignment="Left">
-        <StackPanel VerticalAlignment="Center">
-            <ItemsControl x:Name="Cards">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Button Click="OnCardClick" MouseEnter="OnCardHover" MouseLeave="OnCardHover"
-                                Focusable="False" Cursor="Hand" AutomationProperties.Name="{Binding Title}">
-                            <Button.Template>
-                                <ControlTemplate TargetType="Button">
-                                    <!-- Transparent rather than empty, so the whole card is clickable. -->
-                                    <Border x:Name="Card" Background="Transparent" Padding="0,14,18,14">
-                                        <local:LivePreview Source="{Binding Handle}" Height="104"
-                                                           Edge="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Right">
-                                            <Setter TargetName="Card" Property="Padding" Value="18,14,0,14" />
-                                        </DataTrigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Button.Template>
-                        </Button>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock x:Name="MoreText" Foreground="White" FontSize="12" HorizontalAlignment="Center" Margin="0,8,0,0">
-                <TextBlock.Effect>
-                    <DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.9" />
-                </TextBlock.Effect>
-            </TextBlock>
-        </StackPanel>
+        <Grid VerticalAlignment="Center">
+            <!-- Shows when a window dragged over the sidebar can be dropped. Wraps the cards, or fits one if there are none. -->
+            <Border x:Name="DropHint" Visibility="Collapsed" MinHeight="132" Margin="4,0" CornerRadius="14" Background="#73808080" />
+            <StackPanel VerticalAlignment="Center">
+                <ItemsControl x:Name="Cards">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Click="OnCardClick" MouseRightButtonUp="OnCardRightClick" MouseEnter="OnCardHover" MouseLeave="OnCardHover"
+                                    Focusable="False" Cursor="Hand" AutomationProperties.Name="{Binding Title}">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <!-- Transparent rather than empty, so the whole card is clickable. -->
+                                        <Border x:Name="Frame" Background="Transparent" Padding="0,14,18,14">
+                                            <ItemsControl ItemsSource="{Binding Windows}" Focusable="False" Height="104">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <Grid />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <local:LivePreview Source="{Binding Handle}"
+                                                                           Edge="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Right">
+                                                <Setter TargetName="Frame" Property="Padding" Value="18,14,0,14" />
+                                            </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="MoreText" Foreground="White" FontSize="12" HorizontalAlignment="Center" Margin="0,8,0,0">
+                    <TextBlock.Effect>
+                        <DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.9" />
+                    </TextBlock.Effect>
+                </TextBlock>
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>
