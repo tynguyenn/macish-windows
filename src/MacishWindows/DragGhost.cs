@@ -15,7 +15,7 @@ internal sealed class DragGhost : Window
 {
     private const double GrowMilliseconds = 160;
     private const double SettleMilliseconds = 45; // How quickly it shifts when the mouse should hold another corner.
-    private const int CornerPadding = 32;         // From the corner to the mouse, in pixels.
+    private const double CornerPadding = 72;      // From each edge to the mouse: 0.75 inch, clear of the close button.
     private const double MaximizedScale = 0.5; // A full-screen copy would hide everything else.
 
     private readonly IntPtr _source;
@@ -99,8 +99,10 @@ internal sealed class DragGhost : Window
         if (_findCorner is null)
             return new Vector(_grabX * width, _grabY * height);
         Point corner = _findCorner(mouse, _grabX);
-        double x = CornerPadding + corner.X * (width - 2 * CornerPadding);
-        double y = CornerPadding + corner.Y * (height - 2 * CornerPadding);
+        double padding = CornerPadding * VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double paddingX = Math.Min(padding, width / 2.0), paddingY = Math.Min(padding, height / 2.0);
+        double x = paddingX + corner.X * (width - 2 * paddingX);
+        double y = paddingY + corner.Y * (height - 2 * paddingY);
 
         // Don't let it hang off the sides or the top of the screen.
         Native.RECT work = Native.GetMonitorInfo(Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST)).Work;
