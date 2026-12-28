@@ -47,6 +47,11 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="FocusRing" TargetType="Control">
@@ -251,9 +256,19 @@
                 <StackPanel Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="General" />
                     <Border Style="{StaticResource Group}">
-                        <HeaderedContentControl Style="{StaticResource Row}" Header="Start with Windows" Tag="Opens macish-windows when you sign in.">
-                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows}" AutomationProperties.Name="Start with Windows" />
-                        </HeaderedContentControl>
+                        <StackPanel>
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Start with Windows" Tag="Opens macish-windows when you sign in.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows}" AutomationProperties.Name="Start with Windows" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Click wallpaper to show the desktop" Tag="Puts away your windows and the sidebar. Click again to bring them back.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ClickWallpaper}" AutomationProperties.Name="Click wallpaper to show the desktop" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Show the desktop on all monitors" Tag="When off, only the monitor you click." IsEnabled="{Binding ClickWallpaper}">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ClickWallpaperAllMonitors}" AutomationProperties.Name="Show the desktop on all monitors" />
+                            </HeaderedContentControl>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
             </Grid>

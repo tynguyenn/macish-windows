@@ -136,6 +136,19 @@ public partial class SidebarWindow : Window
         RefreshWindows();
     }
 
+    internal bool IsDesktopShown => _tracker.IsDesktopShown;
+
+    /// <summary>Clears this monitor, sidebar included, or puts everything back.</summary>
+    internal void SetDesktopShown(bool shown)
+    {
+        if (shown == IsDesktopShown)
+            return;
+        _tracker.SetDesktopShown(shown);
+        _stayOutUntil = 0; // Go away at once.
+        RefreshWindows();
+        UpdateVisibility();
+    }
+
     private void ApplyBackground()
     {
         int backdrop = _settings.Background == SidebarBackground.Frosted ? Native.DWMSBT_TRANSIENTWINDOW : Native.DWMSBT_NONE;
@@ -223,10 +236,7 @@ public partial class SidebarWindow : Window
     private bool IsForegroundFullscreen()
     {
         IntPtr foreground = Native.GetForegroundWindow();
-        if (foreground == IntPtr.Zero || foreground == Native.GetShellWindow() || !_tracker.IsStage(foreground))
-            return false;
-        Native.RECT r = Native.GetVisibleBounds(foreground);
-        return r.Left <= _screen.Left && r.Top <= _screen.Top && r.Right >= _screen.Right && r.Bottom >= _screen.Bottom;
+        return _tracker.IsStage(foreground) && Native.IsFullscreen(foreground, _monitor);
     }
 
     private void SyncCards()
@@ -299,7 +309,7 @@ public partial class SidebarWindow : Window
             EndIncoming();
 
         bool show = _settings.SidebarEnabled && hasUse && !_fullscreen
-            && (_settings.AlwaysVisible || !_covered || now < _stayOutUntil);
+            && (now < _stayOutUntil || (!_tracker.IsDesktopShown && (_settings.AlwaysVisible || !_covered)));
         if (show != isOut)
             SlideTo(show ? 1 : 0);
     }

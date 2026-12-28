@@ -41,6 +41,8 @@ internal sealed class WindowTracker
     private readonly IntPtr _monitor;
     private readonly HashSet<IntPtr> _strays = new();   // Waiting, but not minimized yet.
     private readonly HashSet<IntPtr> _tucked = new();   // Minimized by us.
+    private readonly HashSet<IntPtr> _showing = new();  // Not minimized, last time we looked.
+    private readonly List<IntPtr> _cleared = new();     // Put away to show the desktop, topmost first.
     private WindowGroup? _stage;
     private bool _started;
     private long _settledAt; // Compared with Environment.TickCount64.
@@ -66,10 +68,11 @@ internal sealed class WindowTracker
 
         foreach (IntPtr hwnd in open.Where(hwnd => FindGroup(hwnd) is null).ToList())
         {
-            if (_started && _stage is not null && BelongsOnStage(hwnd, _stage))
-                _stage.Windows.Insert(0, hwnd);
-            else if (_started && _stage is null && Known.Contains(hwnd) && !Native.IsIconic(hwnd))
-                _stage = new WindowGroup(hwnd); // Dragged over to a monitor with nothing in view.
+            bool nothingInView = _stage is null || IsDesktopShown;
+            if (_started && !nothingInView && BelongsOnStage(hwnd, _stage!))
+                _stage!.Windows.Insert(0, hwnd);
+            else if (_started && nothingInView && Known.Contains(hwnd) && !Native.IsIconic(hwnd))
+                PutOnStage(new WindowGroup(hwnd)); // Dragged over to a monitor with nothing in view.
             else
                 Waiting.Add(new WindowGroup(hwnd));
         }
@@ -82,22 +85,92 @@ internal sealed class WindowTracker
 
         if (!_started && _stage is null && open.FirstOrDefault(hwnd => !Native.IsIconic(hwnd)) is var top && top != IntPtr.Zero)
             Focus(top);
-        _started = true;
-
         foreach (WindowGroup group in AllGroups)
             group.Update(openSet);
 
-        // A minimized group isn't on stage, so give it a card to come back from.
-        if (settled && _stage is not null && _stage.Open.All(Native.IsIconic))
+        if (_started && oneGroupAtATime)
+            StageOpenedWindow(open, settled);
+        else
+            _showing.UnionWith(open.Where(hwnd => !Native.IsIconic(hwnd)));
+        _started = true;
+
+        // A minimized group isn't on stage, so give it a card to come back from. While the desktop is
+        // shown it keeps its place instead, and the next click on the wallpaper brings it back.
+        if (settled && !IsDesktopShown && _stage is not null && _stage.Open.All(Native.IsIconic))
         {
             Waiting.Insert(0, _stage);
             _stage = null;
         }
 
+        if (settled && open.Any(hwnd => !Native.IsIconic(hwnd)))
+            IsDesktopShown = false; // Something was opened, such as a card or a taskbar button.
+
         if (oneGroupAtATime)
             TuckAway();
     }
 
+    /// <summary>
+    /// Puts a window that just opened on stage, even if it didn't take focus. That covers new windows,
+    /// and ones that come back from the tray or the taskbar.
+    /// </summary>
+    private void StageOpenedWindow(List<IntPtr> open, bool settled)
+    {
+        List<IntPtr> showing = open.Where(hwnd => !Native.IsIconic(hwnd)).ToList();
+        _showing.IntersectWith(showing);
+        List<IntPtr> opened = showing.Where(hwnd => !_showing.Contains(hwnd) && (IsDesktopShown || !IsStage(hwnd))).ToList();
+        if (!settled)
+        {
+            _showing.UnionWith(showing.Except(opened)); // Look at the others once things calm down.
+            return;
+        }
+        _showing.UnionWith(showing);
+
+        // If one already has focus, it's on stage. And nothing should push aside a game.
+        IntPtr foreground = Native.GetForegroundWindow();
+        if (opened.Count == 0 || opened.Contains(foreground) || Native.IsFullscreen(foreground, _monitor))
+            return;
+        Activate(FindGroup(opened[0])!);
+    }
+    /// <summary>Whether the desktop was cleared by <see cref="SetDesktopShown"/> and nothing has been opened since.</summary>
+    public bool IsDesktopShown { get; private set; }
+
+    /// <summary>Puts every window away to show the desktop, or brings the same ones back.</summary>
+    public void SetDesktopShown(bool shown)
+    {
+        if (shown == IsDesktopShown)
+            return;
+        if (shown)
+            ShowDesktop();
+        else
+            LeaveDesktop();
+        _settledAt = Environment.TickCount64 + SettleMilliseconds;
+    }
+
+    private void ShowDesktop()
+    {
+        IsDesktopShown = true;
+        _cleared.Clear();
+        _cleared.AddRange(FindWindows(_monitor).Where(hwnd => !Native.IsIconic(hwnd))); // Topmost first.
+        foreach (IntPtr hwnd in _cleared)
+        {
+            Native.ShowWindowAsync(hwnd, Native.SW_SHOWMINNOACTIVE);
+            _tucked.Add(hwnd);
+        }
+    }
+
+    private void LeaveDesktop()
+    {
+        IsDesktopShown = false;
+        List<IntPtr> back = _cleared.Where(hwnd => Native.IsWindow(hwnd) && FindGroup(hwnd) is not null).ToList();
+        _cleared.Clear();
+        _tucked.ExceptWith(back);
+        if (back.Count == 0)
+            return;
+        foreach (IntPtr hwnd in back.Skip(1).Where(Native.IsIconic))
+            Native.ShowWindowAsync(hwnd, Native.GetRestoreCommand(hwnd));
+        Activate(FindGroup(back[0])!);
+        StackBehind(back[0], back.Skip(1)); // Each app restores in its own time, so set the order here.
+    }
     /// <summary>Whether any window on this monitor covers part of the given area.</summary>
     public bool IsCovered(Native.RECT area)
     {
@@ -117,6 +190,7 @@ internal sealed class WindowTracker
     /// <summary>Puts a waiting group on stage. The one that was there goes back to the sidebar.</summary>
     public void Activate(WindowGroup group)
     {
+        IsDesktopShown = false;
         if (group != _stage)
             PutOnStage(group);
         BringForward(group);
@@ -126,7 +200,7 @@ internal sealed class WindowTracker
     /// <summary>Adds a waiting group to the windows in use, and shows them all.</summary>
     public void AddToStage(WindowGroup group)
     {
-        if (_stage is not null && group != _stage)
+        if (_stage is not null && group != _stage && !IsDesktopShown)
         {
             Waiting.Remove(group);
             _stage.Windows.InsertRange(0, group.Windows);
@@ -167,6 +241,7 @@ internal sealed class WindowTracker
             Native.ShowWindowAsync(hwnd, Native.SW_SHOWMAXIMIZED);
         Native.ShowWindowAsync(hwnd, Native.SW_MINIMIZE);
         _tucked.Add(hwnd);
+        _showing.Add(hwnd); // So it doesn't count as just opened, if it's slow to minimize.
         _settledAt = Environment.TickCount64 + SettleMilliseconds;
     }
 
@@ -197,6 +272,7 @@ internal sealed class WindowTracker
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_ASYNCWINDOWPOS);
         }
         _tucked.Clear();
+        IsDesktopShown = false;
     }
 
     private static void BringForward(WindowGroup group)
@@ -209,10 +285,12 @@ internal sealed class WindowTracker
         if (Native.IsIconic(front))
             Native.ShowWindowAsync(front, Native.SW_RESTORE);
         Native.SetForegroundWindow(front);
+        StackBehind(front, group.Open.Skip(1));
+    }
 
-        // Stack the rest directly behind it, in order.
-        IntPtr above = front;
-        foreach (IntPtr hwnd in group.Open.Skip(1))
+    private static void StackBehind(IntPtr above, IEnumerable<IntPtr> windows)
+    {
+        foreach (IntPtr hwnd in windows)
         {
             Native.SetWindowPos(hwnd, above, 0, 0, 0, 0,
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_ASYNCWINDOWPOS);
@@ -224,9 +302,11 @@ internal sealed class WindowTracker
     private void TuckAway()
     {
         List<IntPtr> showing = Waiting.SelectMany(group => group.Open).Where(hwnd => !Native.IsIconic(hwnd)).ToList();
+        IntPtr foreground = Native.GetForegroundWindow();
         foreach (IntPtr hwnd in showing.Where(_strays.Contains))
         {
-            Native.ShowWindowAsync(hwnd, Native.SW_SHOWMINNOACTIVE);
+            // Windows can refuse to give the new window focus. This passes it on from the old one.
+            Native.ShowWindowAsync(hwnd, hwnd == foreground ? Native.SW_MINIMIZE : Native.SW_SHOWMINNOACTIVE);
             _tucked.Add(hwnd);
         }
         _strays.Clear();
@@ -283,6 +363,7 @@ internal sealed class WindowTracker
             return otherProcess == process;
         });
     }
+
     private static List<IntPtr> FindWindows(IntPtr monitor)
     {
         var found = new List<IntPtr>();

@@ -110,6 +110,29 @@ internal static class Native
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc callback, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MOUSEHOOK
+    {
+        public POINT Point;
+        public uint Data, Flags, Time;
+        public UIntPtr Extra;
+    }
+
+    public const int WH_MOUSE_LL = 14;
+    public const int WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202;
+    public const uint GA_ROOT = 2;
+    public const uint OBJID_CLIENT = 0xFFFFFFFC;
+    public delegate IntPtr MouseHookProc(int code, IntPtr message, ref MOUSEHOOK mouse);
+    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW")] public static extern IntPtr SetWindowsHookEx(int type, MouseHookProc callback, IntPtr module, uint thread);
+    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, ref MOUSEHOOK mouse);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
+    [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint kind);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("oleacc.dll")] public static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint part, ref Guid type, [MarshalAs(UnmanagedType.Interface)] out object found);
+
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] public static extern IntPtr DefWindowProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
@@ -158,6 +181,13 @@ internal static class Native
         return text.ToString();
     }
 
+    public static string GetClassName(IntPtr hwnd)
+    {
+        var name = new StringBuilder(256);
+        GetClassName(hwnd, name, name.Capacity);
+        return name.ToString();
+    }
+
     /// <summary>Cloaked windows count as visible but aren't drawn, such as suspended Store apps.</summary>
     public static bool IsCloaked(IntPtr hwnd) =>
         DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
@@ -168,6 +198,15 @@ internal static class Native
         if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT rect, Marshal.SizeOf<RECT>()) != 0)
             GetWindowRect(hwnd, out rect);
         return rect;
+    }
+
+    /// <summary>Whether a window covers its whole monitor, taskbar included. The desktop doesn't count.</summary>
+    public static bool IsFullscreen(IntPtr hwnd, IntPtr monitor)
+    {
+        if (hwnd == IntPtr.Zero || IsIconic(hwnd) || GetClassName(hwnd) is "Progman" or "WorkerW")
+            return false;
+        RECT r = GetVisibleBounds(hwnd), screen = GetMonitorInfo(monitor).Monitor;
+        return r.Left <= screen.Left && r.Top <= screen.Top && r.Right >= screen.Right && r.Bottom >= screen.Bottom;
     }
 
     public static List<IntPtr> GetMonitors()
