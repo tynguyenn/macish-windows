@@ -30,6 +30,9 @@ internal sealed class WindowDragWatcher : IDisposable
 
     public IntPtr StartMonitor { get; private set; }
 
+    /// <summary>Whether a sidebar has swapped the window for a small copy. Only one can at a time.</summary>
+    public bool IsShrunk { get; set; }
+
     /// <summary>
     /// Moving shifts two opposite sides of a window. Resizing only shifts one of them,
     /// and a drag canceled with Esc shifts none.

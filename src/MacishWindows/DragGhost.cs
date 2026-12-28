@@ -9,7 +9,7 @@ namespace MacishWindows;
 
 /// <summary>
 /// A live copy of a window that follows the mouse, while its card is dragged out of a sidebar or
-/// the window is dragged into one. It's card-sized over the sidebar and full-sized elsewhere.
+/// the window is dragged into one. It's card-sized over the sidebar, or on its way there, and full-sized elsewhere.
 /// </summary>
 internal sealed class DragGhost : Window
 {
