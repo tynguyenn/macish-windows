@@ -54,7 +54,38 @@
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
                                                         <local:LivePreview Source="{Binding Handle}"
-                                                                           Edge="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                                           Edge="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}">
+                                                        <local:LivePreview.Style>
+                                                            <Style TargetType="local:LivePreview">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsHovered}" Value="True">
+                                                                        <DataTrigger.EnterActions>
+                                                                    <BeginStoryboard>
+                                                                        <Storyboard>
+                                                                            <DoubleAnimation Storyboard.TargetProperty="Zoom" To="1.1" Duration="0:0:0.14">
+                                                                                <DoubleAnimation.EasingFunction>
+                                                                                    <CubicEase EasingMode="EaseOut" />
+                                                                                </DoubleAnimation.EasingFunction>
+                                                                            </DoubleAnimation>
+                                                                        </Storyboard>
+                                                                    </BeginStoryboard>
+                                                                        </DataTrigger.EnterActions>
+                                                                        <DataTrigger.ExitActions>
+                                                                    <BeginStoryboard>
+                                                                        <Storyboard>
+                                                                            <DoubleAnimation Storyboard.TargetProperty="Zoom" To="1" Duration="0:0:0.14">
+                                                                                <DoubleAnimation.EasingFunction>
+                                                                                    <CubicEase EasingMode="EaseOut" />
+                                                                                </DoubleAnimation.EasingFunction>
+                                                                            </DoubleAnimation>
+                                                                        </Storyboard>
+                                                                    </BeginStoryboard>
+                                                                        </DataTrigger.ExitActions>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </local:LivePreview.Style>
+                                                        </local:LivePreview>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>

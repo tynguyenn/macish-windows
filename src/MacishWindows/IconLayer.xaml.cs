@@ -18,7 +18,7 @@ public partial class IconLayer : Window
         Icons.ItemsSource = items;
     }
 
-    private const double Overhang = 14; // Room beside the cards for shadows and icons that grow.
+    private const double Overhang = 14; // Room beside the cards for shadows, and icons that stick out.
 
     private IntPtr _hwnd;
 
