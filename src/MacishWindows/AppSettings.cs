@@ -37,6 +37,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _clickWallpaperAllMonitors;
     private SidebarBackground _background = SidebarBackground.Clear;
     private SlideSpeed _slideSpeed = SlideSpeed.Normal;
+    private SlideSpeed _swapSpeed = SlideSpeed.Normal;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -47,6 +48,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     public bool ClickWallpaperAllMonitors { get => _clickWallpaperAllMonitors; set => Set(ref _clickWallpaperAllMonitors, value); }
     public SidebarBackground Background { get => _background; set => Set(ref _background, value); }
     public SlideSpeed SlideSpeed { get => _slideSpeed; set => Set(ref _slideSpeed, value); }
+    public SlideSpeed SwapSpeed { get => _swapSpeed; set => Set(ref _swapSpeed, value); }
 
     /// <summary>By <see cref="Native.GetMonitorId"/>. Monitors that aren't connected keep their settings.</summary>
     public Dictionary<string, MonitorSettings> Monitors { get; init; } = new();

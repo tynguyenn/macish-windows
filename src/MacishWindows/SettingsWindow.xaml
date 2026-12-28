@@ -342,16 +342,29 @@
                 <StackPanel Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="Animation" />
                     <Border Style="{StaticResource Group}">
-                        <HeaderedContentControl Style="{StaticResource Row}" Header="Slide speed" Tag="How the sidebar moves in and out.">
-                            <Border Style="{StaticResource Segments}">
-                                <StackPanel Orientation="Horizontal">
-                                    <RadioButton GroupName="Speed" IsChecked="{Binding SlideSpeed, Converter={StaticResource Match}, ConverterParameter=Off}">Off</RadioButton>
-                                    <RadioButton GroupName="Speed" IsChecked="{Binding SlideSpeed, Converter={StaticResource Match}, ConverterParameter=Fast}">Fast</RadioButton>
-                                    <RadioButton GroupName="Speed" IsChecked="{Binding SlideSpeed, Converter={StaticResource Match}, ConverterParameter=Normal}">Normal</RadioButton>
-                                    <RadioButton GroupName="Speed" IsChecked="{Binding SlideSpeed, Converter={StaticResource Match}, ConverterParameter=Slow}">Slow</RadioButton>
-                                </StackPanel>
-                            </Border>
-                        </HeaderedContentControl>
+                        <StackPanel>
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Slide speed" Tag="How the sidebar moves in and out.">
+                                <Border Style="{StaticResource Segments}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton GroupName="Speed" IsChecked="{Binding SlideSpeed, Converter={StaticResource Match}, ConverterParameter=Off}">Off</RadioButton>
+                                        <RadioButton GroupName="Speed" IsChecked="{Binding SlideSpeed, Converter={StaticResource Match}, ConverterParameter=Fast}">Fast</RadioButton>
+                                        <RadioButton GroupName="Speed" IsChecked="{Binding SlideSpeed, Converter={StaticResource Match}, ConverterParameter=Normal}">Normal</RadioButton>
+                                        <RadioButton GroupName="Speed" IsChecked="{Binding SlideSpeed, Converter={StaticResource Match}, ConverterParameter=Slow}">Slow</RadioButton>
+                                    </StackPanel>
+                                </Border>
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Swap speed" Tag="How windows fly between the sidebar and the screen.">
+                                <Border Style="{StaticResource Segments}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton GroupName="SwapSpeed" IsChecked="{Binding SwapSpeed, Converter={StaticResource Match}, ConverterParameter=Off}">Off</RadioButton>
+                                        <RadioButton GroupName="SwapSpeed" IsChecked="{Binding SwapSpeed, Converter={StaticResource Match}, ConverterParameter=Fast}">Fast</RadioButton>
+                                        <RadioButton GroupName="SwapSpeed" IsChecked="{Binding SwapSpeed, Converter={StaticResource Match}, ConverterParameter=Normal}">Normal</RadioButton>
+                                        <RadioButton GroupName="SwapSpeed" IsChecked="{Binding SwapSpeed, Converter={StaticResource Match}, ConverterParameter=Slow}">Slow</RadioButton>
+                                    </StackPanel>
+                                </Border>
+                            </HeaderedContentControl>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
 

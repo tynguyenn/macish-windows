@@ -7,6 +7,7 @@ Small tweaks that make Windows 11 feel more like a Mac.
 A Stage Manager style sidebar for each monitor, written in C# (WPF). It's an early version.
 
 - Shows live previews of the windows you aren't using. Click one to bring it into view, and the windows you were using go to the sidebar.
+- Windows fly between the sidebar and the screen when you click a card. The speed is a setting.
 - Hides when a window covers it. Touch the screen edge to bring it back.
 - Groups windows on one card. Drag a card onto another to group them, or out into the screen to add it to the windows in use. Right-click a group to split it. Drag an open window onto the sidebar to put it away.
 - Click the wallpaper to put away that monitor's windows and sidebar. Click it again to bring them back. A setting makes it clear every monitor. If you use PeekDesktop, quit it first, or both will react.
