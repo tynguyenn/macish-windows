@@ -15,7 +15,7 @@ internal sealed class DragGhost : Window
 {
     private const double GrowMilliseconds = 160;
     private const double SettleMilliseconds = 45; // How quickly it shifts when the mouse should hold another corner.
-    private const double CornerPadding = 72;      // From each edge to the mouse: 0.75 inch, clear of the close button.
+    private const double CornerPadding = 120;     // From each edge to the mouse: 1.25 inches, clear of the close button.
     private const double MaximizedScale = 0.5; // A full-screen copy would hide everything else.
 
     private readonly IntPtr _source;
