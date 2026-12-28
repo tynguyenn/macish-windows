@@ -251,9 +251,15 @@
                 <StackPanel Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="General" />
                     <Border Style="{StaticResource Group}">
-                        <HeaderedContentControl Style="{StaticResource Row}" Header="Start with Windows" Tag="Opens macish-windows when you sign in.">
-                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows}" AutomationProperties.Name="Start with Windows" />
-                        </HeaderedContentControl>
+                        <StackPanel>
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Start with Windows" Tag="Opens macish-windows when you sign in.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows}" AutomationProperties.Name="Start with Windows" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Click wallpaper to show the desktop" Tag="Puts away that monitor's windows and sidebar. Click again to bring them back.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ClickWallpaper}" AutomationProperties.Name="Click wallpaper to show the desktop" />
+                            </HeaderedContentControl>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
             </Grid>

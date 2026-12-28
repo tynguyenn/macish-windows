@@ -41,6 +41,7 @@ internal sealed class WindowTracker
     private readonly IntPtr _monitor;
     private readonly HashSet<IntPtr> _strays = new();   // Waiting, but not minimized yet.
     private readonly HashSet<IntPtr> _tucked = new();   // Minimized by us.
+    private readonly List<IntPtr> _cleared = new();     // Put away to show the desktop, topmost first.
     private WindowGroup? _stage;
     private bool _started;
     private long _settledAt; // Compared with Environment.TickCount64.
@@ -94,10 +95,54 @@ internal sealed class WindowTracker
             _stage = null;
         }
 
+        if (settled && open.Any(hwnd => !Native.IsIconic(hwnd)))
+            IsDesktopShown = false; // Something was opened, such as a card or a taskbar button.
+
         if (oneGroupAtATime)
             TuckAway();
     }
 
+    /// <summary>Whether the desktop was cleared by <see cref="ToggleDesktop"/> and nothing has been opened since.</summary>
+    public bool IsDesktopShown { get; private set; }
+
+    /// <summary>Puts every window away to show the desktop, or brings the same ones back.</summary>
+    public void ToggleDesktop()
+    {
+        if (IsDesktopShown)
+            LeaveDesktop();
+        else
+            ShowDesktop();
+        _settledAt = Environment.TickCount64 + SettleMilliseconds;
+    }
+
+    private void ShowDesktop()
+    {
+        IsDesktopShown = true;
+        _cleared.Clear();
+        _cleared.AddRange(FindWindows(_monitor).Where(hwnd => !Native.IsIconic(hwnd))); // Topmost first.
+        foreach (IntPtr hwnd in _cleared)
+        {
+            Native.ShowWindowAsync(hwnd, Native.SW_SHOWMINNOACTIVE);
+            _tucked.Add(hwnd);
+        }
+        if (_stage is not null)
+            Waiting.Insert(0, _stage);
+        _stage = null;
+    }
+
+    private void LeaveDesktop()
+    {
+        IsDesktopShown = false;
+        List<IntPtr> back = _cleared.Where(hwnd => Native.IsWindow(hwnd) && FindGroup(hwnd) is not null).ToList();
+        _cleared.Clear();
+        _tucked.ExceptWith(back);
+        if (back.Count == 0)
+            return;
+        foreach (IntPtr hwnd in back.Skip(1).Where(Native.IsIconic))
+            Native.ShowWindowAsync(hwnd, Native.GetRestoreCommand(hwnd));
+        Activate(FindGroup(back[0])!);
+        StackBehind(back[0], back.Skip(1)); // Each app restores in its own time, so set the order here.
+    }
     /// <summary>Whether any window on this monitor covers part of the given area.</summary>
     public bool IsCovered(Native.RECT area)
     {
@@ -197,6 +242,7 @@ internal sealed class WindowTracker
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_ASYNCWINDOWPOS);
         }
         _tucked.Clear();
+        IsDesktopShown = false;
     }
 
     private static void BringForward(WindowGroup group)
@@ -209,10 +255,12 @@ internal sealed class WindowTracker
         if (Native.IsIconic(front))
             Native.ShowWindowAsync(front, Native.SW_RESTORE);
         Native.SetForegroundWindow(front);
+        StackBehind(front, group.Open.Skip(1));
+    }
 
-        // Stack the rest directly behind it, in order.
-        IntPtr above = front;
-        foreach (IntPtr hwnd in group.Open.Skip(1))
+    private static void StackBehind(IntPtr above, IEnumerable<IntPtr> windows)
+    {
+        foreach (IntPtr hwnd in windows)
         {
             Native.SetWindowPos(hwnd, above, 0, 0, 0, 0,
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_ASYNCWINDOWPOS);
@@ -283,6 +331,7 @@ internal sealed class WindowTracker
             return otherProcess == process;
         });
     }
+
     private static List<IntPtr> FindWindows(IntPtr monitor)
     {
         var found = new List<IntPtr>();

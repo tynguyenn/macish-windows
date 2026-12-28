@@ -9,6 +9,7 @@ A Stage Manager style sidebar for each monitor, written in C# (WPF). It's an ear
 - Shows live previews of the windows you aren't using. Click one to bring it into view, and the windows you were using go to the sidebar.
 - Hides when a window covers it. Touch the screen edge to bring it back.
 - Groups windows on one card. Drag a card onto another to group them, or out into the screen to add it to the windows in use. Right-click a group to split it. Drag an open window onto the sidebar to put it away.
+- Click the wallpaper to put away that monitor's windows and sidebar. Click it again to bring them back. If you use PeekDesktop, quit it first, or both will react.
 - Settings for side, card size, background, slide speed and starting with Windows. Click the tray icon to open them.
 
 To build and run it, install the [.NET 10 SDK](https://dotnet.microsoft.com/download), then:
@@ -16,6 +17,7 @@ To build and run it, install the [.NET 10 SDK](https://dotnet.microsoft.com/down
 ```powershell
 dotnet run -c Release --project src/MacishWindows
 ```
+
 ## What `monitors.ahk` does
 
 - **Places windows for you.** Drag an app from the main monitor to another one and it moves to a preset spot and size.
@@ -44,7 +46,3 @@ rules["Discord.exe"] := [0, 0.5, 1, 0.5]   ; bottom half
 ```
 
 The numbers are left, top, width and height, as fractions of the screen. App names are listed in Task Manager's Details tab.
-
-## Works well with
-
-[PeekDesktop](https://github.com/shanselman/PeekDesktop): click the wallpaper to show the desktop.

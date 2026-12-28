@@ -136,6 +136,15 @@ public partial class SidebarWindow : Window
         RefreshWindows();
     }
 
+    /// <summary>Clears this monitor, sidebar included, or puts everything back.</summary>
+    internal void OnWallpaperClick()
+    {
+        _tracker.ToggleDesktop();
+        _stayOutUntil = 0; // Go away at once.
+        RefreshWindows();
+        UpdateVisibility();
+    }
+
     private void ApplyBackground()
     {
         int backdrop = _settings.Background == SidebarBackground.Frosted ? Native.DWMSBT_TRANSIENTWINDOW : Native.DWMSBT_NONE;
@@ -299,7 +308,7 @@ public partial class SidebarWindow : Window
             EndIncoming();
 
         bool show = _settings.SidebarEnabled && hasUse && !_fullscreen
-            && (_settings.AlwaysVisible || !_covered || now < _stayOutUntil);
+            && (now < _stayOutUntil || (!_tracker.IsDesktopShown && (_settings.AlwaysVisible || !_covered)));
         if (show != isOut)
             SlideTo(show ? 1 : 0);
     }

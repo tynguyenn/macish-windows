@@ -15,6 +15,7 @@ public partial class App : Application
     private AppSettings _settings = null!;
     private SettingsWindow? _settingsWindow;
     private WindowDragWatcher? _drags;
+    private WallpaperClickWatcher? _wallpaper;
     private readonly Dictionary<IntPtr, SidebarWindow> _sidebars = new(); // One per monitor.
 
     protected override void OnStartup(StartupEventArgs e)
@@ -55,6 +56,8 @@ public partial class App : Application
         _drags = new WindowDragWatcher();
         UpdateSidebars();
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
+        _settings.PropertyChanged += (_, _) => UpdateWallpaperWatcher();
+        UpdateWallpaperWatcher();
     }
 
     private void OnDisplaysChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(UpdateSidebars);
@@ -75,12 +78,30 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Only watches the mouse while the setting is on.</summary>
+    private void UpdateWallpaperWatcher()
+    {
+        if (_settings.ClickWallpaper == _wallpaper is not null)
+            return;
+        _wallpaper?.Dispose();
+        _wallpaper = null;
+        if (!_settings.ClickWallpaper)
+            return;
+        _wallpaper = new WallpaperClickWatcher();
+        _wallpaper.Clicked += point =>
+        {
+            if (_sidebars.TryGetValue(Native.MonitorFromPoint(point, Native.MONITOR_DEFAULTTONEAREST), out SidebarWindow? sidebar))
+                sidebar.OnWallpaperClick();
+        };
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         foreach (SidebarWindow sidebar in _sidebars.Values)
             sidebar.Close(); // Brings back the windows it put away.
         _drags?.Dispose();
+        _wallpaper?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
     }
