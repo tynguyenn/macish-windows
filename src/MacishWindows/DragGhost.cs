@@ -14,13 +14,17 @@ namespace MacishWindows;
 internal sealed class DragGhost : Window
 {
     private const double GrowMilliseconds = 160;
+    private const double SettleMilliseconds = 45; // How quickly it shifts when the mouse should hold another corner.
+    private const int CornerPadding = 32;         // From the corner to the mouse, in pixels.
     private const double MaximizedScale = 0.5; // A full-screen copy would hide everything else.
 
     private readonly IntPtr _source;
     private readonly Func<Native.POINT, bool> _isOverSidebar;
     private readonly ImageSource? _icon;
     private readonly Native.SIZE _card;
-    private readonly double _grabX, _grabY; // Where the mouse holds the window, from 0 to 1.
+    private readonly Func<Native.POINT, double, Point>? _findCorner;
+    private readonly double _grabX, _grabY; // Where the mouse picked it up, from 0 to 1.
+    private Vector? _hold;                  // From the full-sized copy's corner to the mouse.
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private IntPtr _hwnd, _thumbnail;
     private Native.SIZE _fullSize;
@@ -29,14 +33,19 @@ internal sealed class DragGhost : Window
 
     /// <param name="card">How big the copy is over the sidebar.</param>
     /// <param name="held">Where the window or its preview is on screen now.</param>
-    /// <param name="startsFullSize">Whether it starts as the window itself, not as a card.</param>
+    /// <param name="findCorner">
+    /// Which part of the full-sized window to hold it by, from (0, 0) for the top left to (1, 1) for the bottom right.
+    /// It's given the mouse position and how far along the card the mouse was. Null for a window that is already
+    /// being dragged, which starts at full size and stays where it was picked up.
+    /// </param>
     public DragGhost(IntPtr source, ImageSource? icon, Native.SIZE card, Native.RECT held, Native.POINT mouse,
-        bool startsFullSize, Func<Native.POINT, bool> isOverSidebar)
+        Func<Native.POINT, double, Point>? findCorner, Func<Native.POINT, bool> isOverSidebar)
     {
         _source = source;
         _card = card;
         _isOverSidebar = isOverSidebar;
-        _growth = startsFullSize ? 1 : 0;
+        _findCorner = findCorner;
+        _growth = findCorner is null ? 1 : 0;
         _grabX = Math.Clamp((mouse.X - held.Left) / (double)Math.Max(held.Width, 1), 0, 1);
         _grabY = Math.Clamp((mouse.Y - held.Top) / (double)Math.Max(held.Height, 1), 0, 1);
 
@@ -69,10 +78,11 @@ internal sealed class DragGhost : Window
 
         // Real windows have an invisible border on the left, right and bottom that the copy doesn't show.
         int border = maximized ? 0 : Math.Clamp((width - _fullSize.Width) / 2, 0, 20);
+        Vector hold = FindHold(mouse, width - 2 * border, height - border);
         var bounds = new Native.RECT
         {
-            Left = mouse.X - (int)Math.Round(_grabX * (width - 2 * border)) - border,
-            Top = mouse.Y - (int)Math.Round(_grabY * (height - border)),
+            Left = mouse.X - (int)Math.Round(hold.X) - border,
+            Top = mouse.Y - (int)Math.Round(hold.Y),
         };
 
         // Keep the title bar where it can be reached.
@@ -81,6 +91,22 @@ internal sealed class DragGhost : Window
         bounds.Right = bounds.Left + width;
         bounds.Bottom = bounds.Top + height;
         return bounds;
+    }
+
+    /// <summary>How far the mouse should be from the top left corner of a full-sized window.</summary>
+    private Vector FindHold(Native.POINT mouse, int width, int height)
+    {
+        if (_findCorner is null)
+            return new Vector(_grabX * width, _grabY * height);
+        Point corner = _findCorner(mouse, _grabX);
+        double x = CornerPadding + corner.X * (width - 2 * CornerPadding);
+        double y = CornerPadding + corner.Y * (height - 2 * CornerPadding);
+
+        // Don't let it hang off the sides or the top of the screen.
+        Native.RECT work = Native.GetMonitorInfo(Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST)).Work;
+        x = Math.Min(Math.Max(x, mouse.X + width - work.Right), mouse.X - work.Left);
+        y = Math.Min(y, mouse.Y - work.Top);
+        return new Vector(x, y);
     }
 
     /// <summary>Stays put for a moment, to cover the real window while it opens underneath.</summary>
@@ -129,7 +155,7 @@ internal sealed class DragGhost : Window
 
     private void OnFrame(object? sender, EventArgs e)
     {
-        double step = _clock.Elapsed.TotalMilliseconds / GrowMilliseconds;
+        double milliseconds = _clock.Elapsed.TotalMilliseconds, step = milliseconds / GrowMilliseconds;
         _clock.Restart();
         if (_dropped)
             return;
@@ -140,7 +166,15 @@ internal sealed class DragGhost : Window
         double eased = _growth * _growth * (3 - 2 * _growth);
         int width = (int)Math.Round(_card.Width + (_fullSize.Width - _card.Width) * eased);
         int height = (int)Math.Round(_card.Height + (_fullSize.Height - _card.Height) * eased);
-        int x = mouse.X - (int)Math.Round(_grabX * width), y = mouse.Y - (int)Math.Round(_grabY * height);
+
+        // Ease over to a new corner, instead of jumping.
+        Vector target = FindHold(mouse, _fullSize.Width, _fullSize.Height);
+        Vector hold = _hold ?? target;
+        hold += (target - hold) * (1 - Math.Exp(-milliseconds / SettleMilliseconds));
+        _hold = hold;
+        var cardHold = new Vector(_grabX * _card.Width, _grabY * _card.Height);
+        Vector offset = cardHold + (hold - cardHold) * eased;
+        int x = mouse.X - (int)Math.Round(offset.X), y = mouse.Y - (int)Math.Round(offset.Y);
 
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, width, height, Native.SWP_NOACTIVATE);
         if (_thumbnail != IntPtr.Zero)
