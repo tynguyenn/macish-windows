@@ -18,6 +18,7 @@ internal sealed class DragGhost : Window
 
     private readonly IntPtr _source;
     private readonly Func<Native.POINT, bool> _isOverSidebar;
+    private readonly ImageSource? _icon;
     private readonly Native.SIZE _card;
     private readonly double _grabX, _grabY; // Where the mouse holds the window, from 0 to 1.
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -48,7 +49,7 @@ internal sealed class DragGhost : Window
         Topmost = true;
         Left = Top = -10000; // Out of sight until the first frame.
         Width = Height = 100;
-        Content = new Image { Source = icon, MaxWidth = 64, MaxHeight = 64 }; // Only seen if there's no live copy.
+        _icon = icon;
     }
 
     /// <summary>Raised once the copy is on screen.</summary>
@@ -107,6 +108,8 @@ internal sealed class DragGhost : Window
             || _fullSize.Width <= 0 || _fullSize.Height <= 0)
         {
             _fullSize = _card;
+            // Only without a live copy. Behind one, it would flash whenever the copy appears or goes away.
+            Content = new Image { Source = _icon, MaxWidth = 64, MaxHeight = 64 };
         }
         else if (Native.IsIconic(_source) && Native.GetRestoreCommand(_source) == Native.SW_RESTORE)
         {

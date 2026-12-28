@@ -230,10 +230,19 @@ public partial class SidebarWindow : Window
         }
 
         List<WindowItem> items = _cards.SelectMany(card => card.Windows).ToList();
-        if (!items.SequenceEqual(_items))
+        // Change only what's different. Rebuilding the whole list could make every icon blink.
+        for (int i = _items.Count - 1; i >= 0; i--)
         {
-            _items.Clear();
-            items.ForEach(_items.Add);
+            if (!items.Contains(_items[i]))
+                _items.RemoveAt(i);
+        }
+        for (int i = 0; i < items.Count; i++)
+        {
+            int current = _items.IndexOf(items[i]);
+            if (current < 0)
+                _items.Insert(i, items[i]);
+            else if (current != i)
+                _items.Move(current, i);
         }
 
         int hidden = waiting.Count - wanted.Count;
@@ -413,6 +422,7 @@ public partial class SidebarWindow : Window
             OpenDropped(dragged.Group, ghost, mouse);
             _ghost = null; // It closes by itself, once the window is open.
             ghost.CloseAfterDrop();
+            RefreshWindows(); // Remove the card before ending the drag, or its icon would flash back.
             EndDrag();
         }
         RefreshWindows();
@@ -532,7 +542,9 @@ public partial class SidebarWindow : Window
     {
         if (_dragged is null)
             return;
-        _dragged.SetDragged(false);
+        // A card that's already gone stays empty, or it would flash back for a frame.
+        if (_cards.Contains(_dragged))
+            _dragged.SetDragged(false);
         _dragged = null;
         _ghost?.Close();
         _ghost = null;
