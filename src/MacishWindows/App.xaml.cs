@@ -39,11 +39,11 @@ public partial class App : Application
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Settings...", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Quit macish-windows", null, (_, _) => Shutdown());
+        menu.Items.Add("Quit Macish Windows", null, (_, _) => Shutdown());
         _tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
-            Text = "macish-windows",
+            Icon = LoadIcon(Forms.SystemInformation.SmallIconSize),
+            Text = "Macish Windows",
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -58,6 +58,12 @@ public partial class App : Application
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
         _settings.PropertyChanged += (_, _) => UpdateWallpaperWatcher();
         UpdateWallpaperWatcher();
+    }
+
+    private static System.Drawing.Icon LoadIcon(System.Drawing.Size size)
+    {
+        using System.IO.Stream file = GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream;
+        return new System.Drawing.Icon(file, size);
     }
 
     private void OnDisplaysChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(UpdateSidebars);
