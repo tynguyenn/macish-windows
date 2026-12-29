@@ -55,6 +55,7 @@ public partial class App : Application
         };
 
         _drags = new WindowDragWatcher();
+        _ = new WindowPlacer(_settings, _drags);
         UpdateSidebars();
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
         _settings.PropertyChanged += (_, _) => UpdateWatchers();
