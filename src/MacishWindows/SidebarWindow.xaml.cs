@@ -467,12 +467,13 @@ public partial class SidebarWindow : Window
     }
 
     /// <summary>Opens a card with an animation. Returns false if there's nothing to animate.</summary>
-    private bool StartSwap(Card card)
+    /// <param name="join">Whether it's added to the windows in use, instead of taking their place.</param>
+    private bool StartSwap(Card card, bool join = false)
     {
         _swap?.FinishNow();
         List<(IntPtr, Native.RECT)> opening = card.Windows.Where(item => Native.IsIconic(item.Handle))
             .Select(item => (item.Handle, FindCard(item.Handle))).ToList(); // Back to front.
-        List<IntPtr> closing = _tracker.StageWindows.Reverse().ToList();
+        List<IntPtr> closing = join ? [] : _tracker.StageWindows.Reverse().ToList();
         // Hiding a frozen app's window would freeze us too.
         bool frozen = opening.Select(window => window.Item1).Concat(closing).Any(Native.IsHungAppWindow);
         if (SwapMilliseconds == 0 || !OneGroupAtATime || opening.Count == 0 || frozen)
@@ -482,7 +483,10 @@ public partial class SidebarWindow : Window
         _swap = new SwapAnimation(Native.GetMonitorInfo(_monitor).Monitor, _hwnd, SwapMilliseconds, opening, closing,
             swap: () =>
             {
-                _tracker.Activate(card.Group);
+                if (join)
+                    _tracker.AddToStage(card.Group);
+                else
+                    _tracker.Activate(card.Group);
                 RefreshWindows();
                 // Leave the new card empty until its window gets there.
                 closed = _cards.FirstOrDefault(other => other.Windows.Any(item => closing.Contains(item.Handle)));
@@ -544,9 +548,20 @@ public partial class SidebarWindow : Window
 
     private void OnCardRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is not Card card)
+        if (((FrameworkElement)sender).DataContext is Card card && _ghost is null)
+            SplitOrJoin(card);
+    }
+
+    /// <summary>Splits a group into a card for each window. A window on its own joins the ones in use.</summary>
+    private void SplitOrJoin(Card card)
+    {
+        _landing?.LandNow();
+        if (card.Group.Windows.Count > 1)
+            _tracker.Separate(card.Group);
+        else if (StartSwap(card, join: true))
             return;
-        _tracker.Separate(card.Group);
+        else
+            _tracker.AddToStage(card.Group);
         RefreshWindows();
     }
 

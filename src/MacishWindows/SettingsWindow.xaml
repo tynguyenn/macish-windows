@@ -338,7 +338,7 @@
                             <Border Style="{StaticResource Divider}" />
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Make a group" Tag="Drag one card onto another." />
                             <Border Style="{StaticResource Divider}" />
-                            <HeaderedContentControl Style="{StaticResource Row}" Header="Add to the windows you're using" Tag="Drag a card out into the middle of the screen." />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Add to the windows you're using" Tag="Drag a card into the middle of the screen, or right-click it if it's a single window." />
                             <Border Style="{StaticResource Divider}" />
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Put a window back" Tag="Drag the window onto the sidebar and let go when it shrinks." />
                             <Border Style="{StaticResource Divider}" />
