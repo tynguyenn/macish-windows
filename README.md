@@ -1,54 +1,68 @@
 <img src="src/MacishWindows/icon.png" width="96" alt="">
 
-# macish-windows
+# Macish Windows
 
-Small tweaks that make Windows 11 feel more like a Mac.
+A small app that makes Windows 11 feel more like a Mac. It's written in C# (WPF), and it's an early version.
 
-## The sidebar app
+## What it does
 
-A Stage Manager style sidebar for each monitor, written in C# (WPF). It's an early version.
+### Sidebar, like Stage Manager
 
-- Shows live previews of the windows you aren't using. Click one to bring it into view, and the windows you were using go to the sidebar.
-- Previews lean toward the middle of the screen, like on a Mac. You can change how much, or make them flat. Tilting needs Windows 11.
-- Windows fly between the sidebar and the screen when you click a card. The speed is a setting.
-- Hides when a window covers it. Touch the screen edge to bring it back.
-- Groups windows on one card. Drag a card onto another to group them, or out into the screen to add it to the windows in use. Right-click a single window to do the same, or a group to split it. Drag an open window toward the sidebar to put it away. It shrinks once it's close enough to let go.
-- Click the wallpaper to put away that monitor's windows and sidebar. Click it again to bring them back. A setting makes it clear every monitor. If you use PeekDesktop, quit it first, or both will react.
-- Shows new screenshots in the bottom right corner for a few seconds. Drag one into an app and it's removed from your Screenshots folder (it goes to the Recycle Bin). Leave it alone and it stays saved.
-- Each monitor has its own side (left, right or bottom) and card size.
-- Settings for app icon size, app names, tilt, spacing, dragging distances, background, slide speed, starting with Windows and more. Click the tray icon to open them.
+- Shows live previews of the windows you aren't using, on each monitor. Click one to bring it into view, and the windows you were using go to the sidebar.
+- Previews lean toward the middle of the screen. Tilting needs Windows 11.
+- Hides when a window covers it. Touch the screen edge to bring it back, or keep it always visible.
 
-To build and run it, install the [.NET 10 SDK](https://dotnet.microsoft.com/download), then:
+| To do this | Do this |
+|---|---|
+| Add a window to the ones you're using | Right-click its card, or drag the card into the screen |
+| Make a group | Drag a card onto another |
+| Split a group | Right-click its card |
+| Put a window away | Drag it to the sidebar and let go when it shrinks |
 
-```powershell
-dotnet run -c Release --project src/MacishWindows
-```
+### Show the desktop
 
-## What `monitors.ahk` does
+Click the wallpaper to put away your windows and the sidebar. Click it again to bring them back. A setting makes it clear every monitor.
 
-- **Places windows for you.** Drag an app from the main monitor to another one and it moves to a preset spot and size.
-  - Spotify: bottom third
-  - Chrome: top two thirds
-  - Apps without a rule are left alone.
-- **Keeps the size when you want it.** Hold `Ctrl` while dropping a window to skip the resize.
-- **Mac-style screenshots.** `Alt+Shift+4` opens the Windows snipping box.
+### Window placement
+
+Drag a window to another monitor and it goes to the spot you saved for that app. Hold `Ctrl` while dropping it to skip that.
+
+To save a spot, put the window where you want it, then open Settings > Placement and click **Remember spot**. Each app can have one spot per monitor.
+
+### Screenshots
+
+- `Alt+Shift+4` opens the Windows Snipping Tool.
+- The new screenshot appears in the bottom right corner for a few seconds. Drag it into an app and it's removed from your Screenshots folder (it goes to the Recycle Bin). Leave it alone and it stays saved. Click it to open it.
 
 ## Setup
 
-1. Install [AutoHotkey v2](https://www.autohotkey.com/).
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 2. Download or clone this repo.
-3. Double-click `monitors.ahk`.
+3. Run this in the repo's folder:
 
-To run it at startup, press `Win+R`, enter `shell:startup`, and put a shortcut to `monitors.ahk` in that folder.
+   ```powershell
+   dotnet run -c Release --project src/MacishWindows
+   ```
 
-The script treats the display marked as main in Windows Settings as the main monitor, and never resizes windows dropped there.
+4. Turn off the Snipping Tool's own notification, or it covers the screenshot in the corner: Windows Settings > System > Notifications > Snipping Tool > Off.
+5. To open the app when you sign in, turn on Settings > General > Start with Windows.
 
-## Add an app
+If you use other tools that do the same things, such as one that shows the desktop when you click the wallpaper, quit them first. Otherwise both will react.
 
-Add a line next to the other rules in `monitors.ahk`, then double-click the script to reload it:
+## Settings
 
-```autohotkey
-rules["Discord.exe"] := [0, 0.5, 1, 0.5]   ; bottom half
-```
+Click the tray icon to open them.
 
-The numbers are left, top, width and height, as fractions of the screen. App names are listed in Task Manager's Details tab.
+| Page | What's there |
+|---|---|
+| Sidebar | Turn it on or off, always visible, and each monitor's side and card size |
+| Look | Background, app icon size, tilt, edge padding, app names |
+| Groups | Show one group at a time, and how groups work |
+| Dragging | How close to the sidebar a window shrinks, and where the cursor holds it |
+| Placement | Saved spots for your apps |
+| Animation | Speeds |
+| General | Start with Windows, wallpaper clicks, screenshots |
+
+## The older script
+
+`monitors.ahk` is an [AutoHotkey v2](https://www.autohotkey.com/) script that placed windows and added `Alt+Shift+4` before the app could. You don't need it anymore. If it's still running, exit it from its tray icon, and remove its shortcut from the `shell:startup` folder if you added one.
