@@ -7,7 +7,7 @@ using Accessibility;
 
 namespace MacishWindows;
 
-/// <summary>Notices clicks on empty wallpaper, but not on desktop icons.</summary>
+/// <summary>Notices clicks on empty wallpaper, but not on desktop icons, and presses anywhere.</summary>
 internal sealed class WallpaperClickWatcher : IDisposable
 {
     private const int ClickSlop = 4; // Pixels the mouse can move before it's a drag, which selects icons.
@@ -26,7 +26,10 @@ internal sealed class WallpaperClickWatcher : IDisposable
         new Thread(RunHook) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Mouse hook" }.Start();
     }
 
-    /// <summary>Raised on the app's own thread, with the place that was clicked.</summary>
+    /// <summary>Raised on the app's own thread for every press of the left button, on anything. Comes before <see cref="Clicked"/>.</summary>
+    public event Action<Native.POINT>? Pressed;
+
+    /// <summary>Raised on the app's own thread, with the place on the wallpaper that was clicked.</summary>
     public event Action<Native.POINT>? Clicked;
 
     public void Dispose() => _hookThread.Task.Result.InvokeShutdown();
@@ -43,7 +46,8 @@ internal sealed class WallpaperClickWatcher : IDisposable
     {
         if (code >= 0 && message == Native.WM_LBUTTONDOWN)
         {
-            _pressed = mouse.Point;
+            Native.POINT press = _pressed = mouse.Point;
+            _app.BeginInvoke(() => Pressed?.Invoke(press));
             _desktop = FindDesktop(mouse.Point);
         }
         else if (code >= 0 && message == Native.WM_LBUTTONUP && _desktop != IntPtr.Zero)

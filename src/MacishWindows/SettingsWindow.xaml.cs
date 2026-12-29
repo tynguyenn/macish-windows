@@ -156,7 +156,15 @@ public partial class SettingsWindow : Window
             Show(Outputs, SoundOutputs.FindAll().ConvertAll(output => new OutputChoice(_settings, output)));
     }
 
-    private void OnResetSoundPlace(object sender, RoutedEventArgs e) => _settings.SoundPlace = null;
+    private void OnResetSoundPlace(object sender, RoutedEventArgs e)
+    {
+        if (_settings.OpensSoundFromHome)
+            _settings.SoundOpenPlace = null;
+        else
+            _settings.SoundPlace = null;
+    }
+
+    private void OnChooseSoundHome(object sender, RoutedEventArgs e) => ((App)Application.Current).ChooseSoundHome();
 }
 
 /// <summary>A sound output, and whether it's on the desktop control.</summary>

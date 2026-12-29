@@ -15,12 +15,20 @@ using System.Windows.Threading;
 
 namespace MacishWindows;
 
-/// <summary>Switches between speakers and headphones, and changes the volume. Lies on the desktop, below other windows.</summary>
+/// <summary>
+/// Switches between speakers and headphones, and changes the volume. Lies on the desktop, below other windows.
+/// Or it stays hidden until its home on the wallpaper is clicked, and then opens on top.
+/// </summary>
 public partial class SoundWidget : Window
 {
     private const double Radius = 28, Gap = 24; // From the edges of the monitor.
     private const double SidebarDepth = 198;    // At the normal card size.
+    private const double HomeGap = 14;          // Between it and its home.
     private const double WheelStep = 2;
+    private const int FadeMilliseconds = 140;
+
+    private static readonly DependencyProperty FadeProperty = DependencyProperty.Register("Fade", typeof(double), typeof(SoundWidget),
+        new PropertyMetadata(1.0, (widget, _) => ((SoundWidget)widget).ApplyFade()));
 
     // Behind the controls, so white text is readable on a bright wallpaper.
     private static readonly Brush GlassTint = Frozen(0x66, 0x10), FrostTint = Frozen(0x78, 0x1C), NoGlassTint = Frozen(0xEE, 0x2A);
@@ -35,6 +43,7 @@ public partial class SoundWidget : Window
     private readonly SoundOutputs.Watcher _watcher;
     private int _refreshing; // 1 while a refresh is on its way.
     private bool _reading, _raised;
+    private bool _open = true; // Only ever false when it opens from its home.
     private Native.POINT? _grab; // From the corner of the window to the mouse, while it's being moved.
 
     public SoundWidget(AppSettings settings)
@@ -47,7 +56,7 @@ public partial class SoundWidget : Window
         _callback = (_, _, _, _, _, _, _) => _ = FollowDesktop();
         _timer.Tick += (_, _) => Settle();
         _watcher = new SoundOutputs.Watcher(RefreshSoon);
-        ContentRendered += (_, _) => GoHome(); // Any earlier, and WPF would move it back.
+        ContentRendered += (_, _) => StartOver(); // Any earlier, and WPF would move it back.
         _settings.PropertyChanged += OnSettingChanged;
         Refresh();
         _timer.Start();
@@ -85,8 +94,11 @@ public partial class SoundWidget : Window
     {
         if (e.PropertyName == nameof(AppSettings.SoundLook))
             PlaceGlass();
-        else if (e.PropertyName == nameof(AppSettings.SoundPlace) && _settings.SoundPlace is null)
+        else if ((e.PropertyName == nameof(AppSettings.SoundPlace) && _settings.SoundPlace is null)
+            || (e.PropertyName == nameof(AppSettings.SoundOpenPlace) && _settings.SoundOpenPlace is null))
             GoHome();
+        else if (e.PropertyName is nameof(AppSettings.SoundHome) or nameof(AppSettings.SoundHidden))
+            StartOver();
         else if (e.PropertyName == nameof(AppSettings.SoundOutputsShown))
             FindOutputs();
     }
@@ -206,28 +218,102 @@ public partial class SoundWidget : Window
         Volume.Value += Math.Sign(e.Delta) * WheelStep;
     }
 
+    // Opening and closing
+
+    /// <summary>Whether a click there should open it.</summary>
+    internal bool IsHome(Native.POINT point) => _settings.OpensSoundFromHome && _settings.SoundHome!.Find() is Native.RECT home && home.Contains(point);
+
+    public void Open()
+    {
+        if (_hwnd == IntPtr.Zero || _open)
+            return;
+        _open = true;
+        BeginAnimation(FadeProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(FadeMilliseconds)));
+        GoHome();
+        SetShown(true);
+    }
+
+    /// <summary>Closes it if it was opened from its home and the mouse was pressed outside of it.</summary>
+    /// <returns>Whether that closed it.</returns>
+    internal bool CloseFrom(Native.POINT point)
+    {
+        if (!_open || !_settings.OpensSoundFromHome || GetPane().Contains(point))
+            return false;
+        _open = false;
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(FadeMilliseconds));
+        fade.Completed += (_, _) =>
+        {
+            if (!_open)
+                SetShown(false);
+        };
+        BeginAnimation(FadeProperty, fade);
+        return true;
+    }
+
+    /// <summary>Hides it if it should be opened from its home, and shows it otherwise.</summary>
+    private void StartOver()
+    {
+        if (_hwnd == IntPtr.Zero)
+            return;
+        _open = !_settings.OpensSoundFromHome;
+        BeginAnimation(FadeProperty, null);
+        GoHome();
+        SetShown(_open);
+    }
+
+    private void SetShown(bool shown)
+    {
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE
+            | (shown ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW));
+        if (!shown)
+            _glass?.Hide();
+    }
+
+    private void ApplyFade()
+    {
+        double fade = (double)GetValue(FadeProperty);
+        Body.Opacity = fade;
+        _glass?.SetOpacity(fade);
+    }
+
     // Place on the desktop
 
     private double Dpi => VisualTreeHelper.GetDpi(this).DpiScaleX;
 
-    /// <summary>Goes to the saved place, or else the top right corner of the main monitor, beside its sidebar.</summary>
+    /// <summary>Goes to where it was dragged. Otherwise above its home, or else the top right corner of the main monitor, beside its sidebar.</summary>
     public void GoHome()
     {
-        if (_hwnd == IntPtr.Zero || _grab is not null)
+        if (_hwnd == IntPtr.Zero || _grab is not null || !_open)
             return;
         List<IntPtr> monitors = Native.GetMonitors();
         if (monitors.Count == 0)
             return; // For a moment, while displays change.
         IntPtr main = monitors.Find(monitor => (Native.GetMonitorInfo(monitor).Flags & Native.MONITORINFOF_PRIMARY) != 0);
-        SoundPlace? saved = _settings.SoundPlace;
+        bool popup = _settings.OpensSoundFromHome;
+        SoundPlace? saved = popup ? _settings.SoundOpenPlace : _settings.SoundPlace;
+        Native.RECT? opener = popup ? _settings.SoundHome!.Find() : null;
         IntPtr home = saved is null ? IntPtr.Zero : monitors.Find(monitor => Native.GetMonitorId(monitor) == saved.Monitor);
+        if (home == IntPtr.Zero && opener is Native.RECT near)
+            home = Native.MonitorFromRect(ref near, Native.MONITOR_DEFAULTTONEAREST);
+        else
+            opener = null;
         IntPtr target = home != IntPtr.Zero ? home : main != IntPtr.Zero ? main : monitors[0];
 
         Native.RECT work = Native.GetMonitorInfo(target).Work;
         Move(work.Left, work.Top); // First, so it takes on that monitor's scale.
         UpdateLayout();
+        Native.RECT pane = GetPane();
         int right, top;
-        if (home != IntPtr.Zero)
+        if (opener is Native.RECT spot)
+        {
+            int gap = (int)Math.Round(HomeGap * Dpi);
+            right = work.Right - (spot.Left + spot.Right + pane.Width) / 2;
+            top = spot.Top - gap - pane.Height;
+            if (top < work.Top)
+                top = spot.Bottom + gap;
+            top -= work.Top;
+        }
+        else if (home != IntPtr.Zero)
         {
             (right, top) = (saved!.Right, saved.Top);
         }
@@ -238,8 +324,12 @@ public partial class SoundWidget : Window
             right = (int)Math.Round((Gap + (beside ? SidebarDepth * sidebar.CardScale : 0)) * Dpi);
             top = (int)Math.Round(Gap * Dpi);
         }
-        Native.RECT pane = GetPane();
         MovePane(work.Right - right - pane.Width, work.Top + top);
+        if (popup)
+        {
+            Raise();
+            return;
+        }
         Lower();
         _ = FollowDesktop();
     }
@@ -272,7 +362,7 @@ public partial class SoundWidget : Window
 
     private void PlaceGlass()
     {
-        if (_hwnd == IntPtr.Zero || PresentationSource.FromVisual(this) is null)
+        if (_hwnd == IntPtr.Zero || !_open || PresentationSource.FromVisual(this) is null)
             return;
         if (_glass is { IsAlive: false })
         {
@@ -281,7 +371,8 @@ public partial class SoundWidget : Window
         }
         _glass ??= GlassPane.TryCreate();
         bool frosted = _settings.SoundLook == GlassLook.Frosted;
-        _glass?.Place(_hwnd, GetPane(), (float)(Radius * Dpi), frosted);
+        _glass?.SetOpacity((double)GetValue(FadeProperty));
+        _glass?.Place(_hwnd, GetPane(), (float)(Radius * Dpi), _settings.SoundLook);
         Pane.Background = _glass is null ? NoGlassTint : frosted ? FrostTint : GlassTint;
     }
 
@@ -307,28 +398,35 @@ public partial class SoundWidget : Window
     {
         if (_raised)
             PlaceGlass();
-        else
+        else if (_open)
             Lower();
+    }
+
+    private void Raise()
+    {
+        _raised = true;
+        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        PlaceGlass();
     }
 
     /// <summary>Win+D lifts the desktop over everything. This stays on it, and goes back down with it.</summary>
     private async Task FollowDesktop()
     {
+        if (_settings.OpensSoundFromHome)
+            return; // On top of everything already.
         if (!IsDesktop(Native.GetForegroundWindow()))
         {
             Lower();
             return;
         }
         await Task.Delay(200); // The desktop comes up a little later.
-        if (_hwnd == IntPtr.Zero || !IsVisible || !IsDesktop(Native.GetForegroundWindow()))
+        if (_hwnd == IntPtr.Zero || !IsVisible || _settings.OpensSoundFromHome || !IsDesktop(Native.GetForegroundWindow()))
             return;
         Native.RECT pane = GetPane();
         var middle = new Native.POINT { X = (pane.Left + pane.Right) / 2, Y = (pane.Top + pane.Bottom) / 2 };
         if (!IsDesktop(Native.GetAncestor(Native.WindowFromPoint(middle), Native.GA_ROOT)))
             return;
-        _raised = true;
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
-        PlaceGlass();
+        Raise();
     }
 
     private static bool IsDesktop(IntPtr hwnd) => Native.GetClassName(hwnd) is "Progman" or "WorkerW";
@@ -359,6 +457,10 @@ public partial class SoundWidget : Window
         Native.RECT pane = GetPane();
         IntPtr monitor = Native.MonitorFromRect(ref pane, Native.MONITOR_DEFAULTTONEAREST);
         Native.RECT work = Native.GetMonitorInfo(monitor).Work;
-        _settings.SoundPlace = new SoundPlace(Native.GetMonitorId(monitor), work.Right - pane.Right, pane.Top - work.Top);
+        var place = new SoundPlace(Native.GetMonitorId(monitor), work.Right - pane.Right, pane.Top - work.Top);
+        if (_settings.OpensSoundFromHome)
+            _settings.SoundOpenPlace = place;
+        else
+            _settings.SoundPlace = place;
     }
 }

@@ -39,6 +39,8 @@ To save a spot, open Settings > Placement and click **Add app**. Pick an open ap
 
 A small piece of glass on the desktop. Click to switch between your speakers and headphones, and drag the slider, or scroll, to change the volume. It lies below your windows, so click the wallpaper if something covers it. Drag it by an empty part to move it.
 
+To hide it, open Settings > Sound > Home, click **Choose**, and draw a box around a spot on your wallpaper, such as a logo. Click that spot to open the control, and anywhere else to close it.
+
 Settings > Sound has a clear or frosted look, and which outputs to switch between. The glass needs Windows 11.
 
 If your speakers and headphones share one sound card and show up as a single output, look in its own app for an option to split the front and back ports. In Realtek Audio Console, it's under Device advanced settings.

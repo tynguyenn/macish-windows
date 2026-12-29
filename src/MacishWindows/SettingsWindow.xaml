@@ -528,7 +528,15 @@
                                 </Border>
                             </HeaderedContentControl>
                             <Border Style="{StaticResource Divider}" />
-                            <HeaderedContentControl Style="{StaticResource Row}" Header="Position" Tag="Puts it back in the top right corner of your main monitor." IsEnabled="{Binding SoundControl}">
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Home" Tag="A spot on your wallpaper that opens the control, such as a logo." IsEnabled="{Binding SoundControl}">
+                                <Button Style="{StaticResource PushButton}" Content="Choose" Click="OnChooseSoundHome" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Hide until I click its home" Tag="Click anywhere else to close it again." IsEnabled="{Binding SoundControl}">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding SoundHidden}" AutomationProperties.Name="Hide until I click its home" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Position" Tag="Forgets where you dragged it." IsEnabled="{Binding SoundControl}">
                                 <Button Style="{StaticResource PushButton}" Content="Reset" Click="OnResetSoundPlace" />
                             </HeaderedContentControl>
                         </StackPanel>

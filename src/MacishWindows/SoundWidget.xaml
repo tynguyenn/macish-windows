@@ -50,7 +50,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="18">
+    <Grid x:Name="Body" Margin="18">
         <!-- A shadow around the glass, but not under it, because that would show through. -->
         <Border x:Name="Shadow" Margin="-18" IsHitTestVisible="False">
             <Border Margin="18" CornerRadius="28" Background="Black" Opacity="0.35" RenderTransformOrigin="0.5,0.5">
