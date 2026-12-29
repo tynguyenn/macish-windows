@@ -33,6 +33,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _sidebarEnabled = true;
     private bool _alwaysVisible;
     private bool _oneGroupAtATime = true;
+    private bool _showScreenshots = true;
     private bool _showNames;
     private bool _iconGrowsOnHover;
     private double _iconScale = 1, _tilt = 1, _edgePadding = 12, _dropDistance = 80, _holdDistance = 1.25;
@@ -47,6 +48,9 @@ public sealed class AppSettings : INotifyPropertyChanged
     public bool SidebarEnabled { get => _sidebarEnabled; set => Set(ref _sidebarEnabled, value); }
     public bool AlwaysVisible { get => _alwaysVisible; set => Set(ref _alwaysVisible, value); }
     public bool OneGroupAtATime { get => _oneGroupAtATime; set => Set(ref _oneGroupAtATime, value); }
+
+    /// <summary>Whether new screenshots appear in the corner, to drag into an app.</summary>
+    public bool ShowScreenshots { get => _showScreenshots; set => Set(ref _showScreenshots, value); }
 
     /// <summary>Whether cards show the names of their apps.</summary>
     public bool ShowNames { get => _showNames; set => Set(ref _showNames, value); }
