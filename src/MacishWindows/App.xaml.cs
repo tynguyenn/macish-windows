@@ -16,6 +16,7 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private WindowDragWatcher? _drags;
     private WallpaperClickWatcher? _wallpaper;
+    private ScreenshotWatcher? _screenshots;
     private readonly Dictionary<IntPtr, SidebarWindow> _sidebars = new(); // One per monitor.
 
     protected override void OnStartup(StartupEventArgs e)
@@ -56,8 +57,8 @@ public partial class App : Application
         _drags = new WindowDragWatcher();
         UpdateSidebars();
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
-        _settings.PropertyChanged += (_, _) => UpdateWallpaperWatcher();
-        UpdateWallpaperWatcher();
+        _settings.PropertyChanged += (_, _) => UpdateWatchers();
+        UpdateWatchers();
     }
 
     private static System.Drawing.Icon LoadIcon(System.Drawing.Size size)
@@ -83,6 +84,15 @@ public partial class App : Application
             _sidebars[added].Show();
         }
         _settingsWindow?.UpdateMonitors();
+    }
+
+    private void UpdateWatchers()
+    {
+        UpdateWallpaperWatcher();
+        if (_settings.ShowScreenshots == _screenshots is not null)
+            return;
+        _screenshots?.Dispose();
+        _screenshots = _settings.ShowScreenshots ? new ScreenshotWatcher() : null;
     }
 
     /// <summary>Only watches the mouse while the setting is on.</summary>
@@ -120,6 +130,7 @@ public partial class App : Application
             sidebar.Close(); // Brings back the windows it put away.
         _drags?.Dispose();
         _wallpaper?.Dispose();
+        _screenshots?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
     }

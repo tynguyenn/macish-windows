@@ -453,6 +453,10 @@
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Show the desktop on all monitors" Tag="When off, only the monitor you click." IsEnabled="{Binding ClickWallpaper}">
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ClickWallpaperAllMonitors}" AutomationProperties.Name="Show the desktop on all monitors" />
                             </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Show new screenshots in the corner" Tag="Drag one into an app and it won't stay in your Screenshots folder. Click to open it.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ShowScreenshots}" AutomationProperties.Name="Show new screenshots in the corner" />
+                            </HeaderedContentControl>
                         </StackPanel>
                     </Border>
                 </StackPanel>
