@@ -185,6 +185,9 @@ internal sealed class WindowTracker
         return false;
     }
 
+    /// <summary>The windows in use that are showing, topmost first.</summary>
+    public IEnumerable<IntPtr> StageWindows => _stage is null ? [] : _stage.Open.Where(hwnd => !Native.IsIconic(hwnd));
+
     public bool IsStage(IntPtr hwnd) => _stage is not null && _stage.Open.Contains(hwnd);
 
     /// <summary>Puts a waiting group on stage. The one that was there goes back to the sidebar.</summary>

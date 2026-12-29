@@ -48,6 +48,7 @@ public partial class SidebarWindow : Window
     private DragGhost? _ghost;   // Only exists while a card is dragged.
     private DragGhost? _incoming; // Stands in for a window dragged over the sidebar.
     private WindowVeil? _veil;    // Hides that window meanwhile.
+    private SwapAnimation? _swap; // The latest one, which may be over.
     private bool _sliding, _moving;
     private double _shown;       // 0 = hidden, 1 = fully out.
     private double _slideFrom, _slideTo;
@@ -85,6 +86,14 @@ public partial class SidebarWindow : Window
     private double Depth => AlongBottom ? BottomDepth : SideDepth;
 
     private double CardLength => AlongBottom ? CardWidth : CardHeight;
+
+    private double SwapMilliseconds => _settings.SwapSpeed switch
+    {
+        SlideSpeed.Off => 0,
+        SlideSpeed.Fast => 180,
+        SlideSpeed.Slow => 480,
+        _ => 280,
+    };
 
     private double SlideMilliseconds => _settings.SlideSpeed switch
     {
@@ -129,6 +138,7 @@ public partial class SidebarWindow : Window
         _mine.PropertyChanged -= OnSettingsChanged;
         _drags.Dropped -= OnWindowDropped;
         EndIncoming();
+        _swap?.FinishNow(); // Or it could leave windows invisible.
         _tracker.RestoreAll();
     }
 
@@ -418,11 +428,68 @@ public partial class SidebarWindow : Window
 
     private void OnCardClick(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is Card card)
+        if (((FrameworkElement)sender).DataContext is not Card card || StartSwap(card))
+            return;
+        _tracker.Activate(card.Group);
+        RefreshWindows();
+    }
+
+    /// <summary>Opens a card with an animation. Returns false if there's nothing to animate.</summary>
+    private bool StartSwap(Card card)
+    {
+        _swap?.FinishNow();
+        List<(IntPtr, Native.RECT)> opening = card.Windows.Where(item => Native.IsIconic(item.Handle))
+            .Select(item => (item.Handle, FindCard(item.Handle))).ToList(); // Back to front.
+        List<IntPtr> closing = _tracker.StageWindows.Reverse().ToList();
+        // Hiding a frozen app's window would freeze us too.
+        bool frozen = opening.Select(window => window.Item1).Concat(closing).Any(Native.IsHungAppWindow);
+        if (SwapMilliseconds == 0 || !OneGroupAtATime || opening.Count == 0 || frozen)
+            return false;
+
+        Card? closed = null;
+        _swap = new SwapAnimation(Native.GetMonitorInfo(_monitor).Monitor, _hwnd, SwapMilliseconds, opening, closing,
+            swap: () =>
+            {
+                _tracker.Activate(card.Group);
+                RefreshWindows();
+                // Leave the new card empty until its window gets there.
+                closed = _cards.FirstOrDefault(other => other.Windows.Any(item => closing.Contains(item.Handle)));
+                closed?.SetDragged(true);
+                UpdateLayout();
+                LivePreview.RepositionAll();
+            },
+            FindCard,
+            landed: () =>
+            {
+                closed?.SetDragged(false);
+                LivePreview.RepositionAll();
+            });
+        _swap.Show();
+        return true;
+    }
+
+    /// <summary>Where a window's preview is on screen. Ones without their own come from the card's front window.</summary>
+    private Native.RECT FindCard(IntPtr hwnd)
+    {
+        Card? card = _cards.FirstOrDefault(card => card.Windows.Any(item => item.Handle == hwnd));
+        WindowItem? item = card?.Windows.FirstOrDefault(item => item.Handle == hwnd && item.PreviewBounds.Width > 0) ?? card?.Windows.LastOrDefault();
+        if (item is null || item.PreviewBounds.Width <= 0)
         {
-            _tracker.Activate(card.Group);
-            RefreshWindows();
+            // There was no room for its card, so go to the middle of the sidebar.
+            int x = (_box.Left + _box.Right) / 2, y = (_box.Top + _box.Bottom) / 2;
+            return new Native.RECT { Left = x - 20, Top = y - 15, Right = x + 20, Bottom = y + 15 };
         }
+        return ToScreen(item.PreviewBounds);
+    }
+
+    private Native.RECT ToScreen(Native.RECT rect)
+    {
+        Native.GetWindowRect(_hwnd, out Native.RECT origin);
+        rect.Left += origin.Left;
+        rect.Right += origin.Left;
+        rect.Top += origin.Top;
+        rect.Bottom += origin.Top;
+        return rect;
     }
 
     private void OnCardRightClick(object sender, MouseButtonEventArgs e)
@@ -438,6 +505,7 @@ public partial class SidebarWindow : Window
     protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnPreviewMouseLeftButtonDown(e);
+        _swap?.FinishNow();
         Native.GetCursorPos(out _dragStart);
         _dragged = CardAt(_dragStart);
     }
@@ -473,12 +541,7 @@ public partial class SidebarWindow : Window
             return;
         if (_ghost is null)
         {
-            Native.GetWindowRect(_hwnd, out Native.RECT origin);
-            Native.RECT card = front.PreviewBounds;
-            card.Left += origin.Left;
-            card.Right += origin.Left;
-            card.Top += origin.Top;
-            card.Bottom += origin.Top;
+            Native.RECT card = ToScreen(front.PreviewBounds);
             var size = new Native.SIZE { Width = card.Width, Height = card.Height };
             _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, startsFullSize: false, IsOverStrip);
             _ghost.Show();
