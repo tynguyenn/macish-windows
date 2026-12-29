@@ -23,11 +23,6 @@ internal sealed class HomePicker : Window
     private readonly Border _hint = new()
     {
         Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x24, 0x24, 0x24)), CornerRadius = new CornerRadius(18), Padding = new Thickness(22, 12, 22, 13),
-        Child = new TextBlock
-        {
-            Text = "Draw a box around the spot that should open the sound control. Press Esc to cancel.",
-            Foreground = Brushes.White, FontSize = 15, FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
-        },
     };
     private readonly Native.RECT _screen;
     private IntPtr _hwnd;
@@ -35,7 +30,8 @@ internal sealed class HomePicker : Window
     private Native.POINT? _start;
     private bool _done;
 
-    public HomePicker()
+    /// <param name="thing">What it's for, such as "the sound control".</param>
+    public HomePicker(string thing)
     {
         System.Drawing.Rectangle all = Forms.SystemInformation.VirtualScreen;
         _screen = new Native.RECT { Left = all.Left, Top = all.Top, Right = all.Right, Bottom = all.Bottom };
@@ -48,6 +44,11 @@ internal sealed class HomePicker : Window
         Cursor = Cursors.Cross;
         Left = Top = -10000; // Out of sight until it's in place.
         Width = Height = 100;
+        _hint.Child = new TextBlock
+        {
+            Text = $"Draw a box around the spot that should open {thing}. Press Esc to cancel.",
+            Foreground = Brushes.White, FontSize = 15, FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+        };
         _canvas.Children.Add(_shade);
         _canvas.Children.Add(_box);
         _canvas.Children.Add(_hint);

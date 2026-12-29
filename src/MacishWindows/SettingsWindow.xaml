@@ -249,6 +249,7 @@
                     <ListBoxItem Uid="&#xE7F4;" Tag="#40C8E0">Placement</ListBoxItem>
                     <ListBoxItem Uid="&#xE916;" Tag="#BF5AF2">Animation</ListBoxItem>
                     <ListBoxItem Uid="&#xE767;" Tag="#5E5CE6">Sound</ListBoxItem>
+                    <ListBoxItem Uid="&#xE71D;" Tag="#30B0C7">Apps</ListBoxItem>
                     <ListBoxItem Uid="&#xE713;" Tag="#8E8E93">General</ListBoxItem>
                 </ListBox>
             </DockPanel>
@@ -553,6 +554,98 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </Border>
+                </StackPanel>
+
+                <StackPanel Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Apps" />
+                    <Border Style="{StaticResource Group}">
+                        <StackPanel>
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Hide desktop icons" Tag="Hides everything on your desktop, including pictures and folders. Nothing is moved or deleted.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding HideDesktopIcons}" AutomationProperties.Name="Hide desktop icons" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Look" Tag="For groups and the sound control.">
+                                <Border Style="{StaticResource Segments}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton GroupName="ShelfLook" IsChecked="{Binding SoundLook, Converter={StaticResource Match}, ConverterParameter=Glass}">Glass</RadioButton>
+                                        <RadioButton GroupName="ShelfLook" IsChecked="{Binding SoundLook, Converter={StaticResource Match}, ConverterParameter=Frosted}">Frosted</RadioButton>
+                                    </StackPanel>
+                                </Border>
+                            </HeaderedContentControl>
+                        </StackPanel>
+                    </Border>
+                    <DockPanel Margin="4,22,0,10">
+                        <Button x:Name="AddShelf" DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Add group" Click="OnAddShelf" />
+                        <TextBlock Text="Groups on your wallpaper" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Border x:Name="AddShelfPanel" Style="{StaticResource Group}" Visibility="Collapsed" Margin="0,0,0,12">
+                        <StackPanel Margin="0,14">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Cancel" Click="OnCancelShelf" />
+                                <TextBlock Text="Which folder? Next, you'll pick a spot on your wallpaper for it." TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ItemsControl x:Name="FolderChoices" Focusable="False" Margin="0,10,0,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource PushButton}" Margin="0,0,8,8" Click="OnPickFolder" Content="{Binding Name}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Style="{StaticResource PushButton}" Margin="0" HorizontalAlignment="Left" Click="OnPickOtherFolder" Content="Another folder..." />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Group}">
+                        <Grid>
+                            <TextBlock x:Name="NoShelves" Text="No groups yet. Click Add group to open a folder of apps from your wallpaper." Foreground="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,16" />
+                            <ItemsControl x:Name="Shelves" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <HeaderedContentControl Style="{StaticResource Row}" Header="{Binding Name}" Tag="{Binding Detail}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Style="{StaticResource PushButton}" Margin="0" Content="Change spot" Click="OnPickFolder" />
+                                                <Button Style="{StaticResource PushButton}" Margin="8,0,0,0" Content="Remove" Click="OnRemoveShelf" />
+                                            </StackPanel>
+                                        </HeaderedContentControl>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </Border>
+                    <StackPanel x:Name="LoosePart">
+                        <TextBlock Text="Loose shortcuts on your desktop" FontSize="15" FontWeight="SemiBold" Margin="4,22,0,3" />
+                        <TextBlock Text="Pick the group each one shows up in. The shortcut itself stays put." Foreground="{StaticResource Subtle}" FontSize="12" Margin="4,0,0,10" />
+                        <Border Style="{StaticResource Group}">
+                            <ItemsControl x:Name="LooseShortcuts" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel MinHeight="48">
+                                            <Image DockPanel.Dock="Left" Source="{Binding Item.Icon}" Width="24" Height="24" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            <Border DockPanel.Dock="Right" Style="{StaticResource Segments}" VerticalAlignment="Center" Margin="12,0,0,0">
+                                                <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <StackPanel Orientation="Horizontal" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <RadioButton Content="{Binding Name}" IsChecked="{Binding IsChosen}" AutomationProperties.Name="{Binding FullName}" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Border>
+                                            <TextBlock Text="{Binding Item.Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
 
                 <StackPanel Visibility="Collapsed">

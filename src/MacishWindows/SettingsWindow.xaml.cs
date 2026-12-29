@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -26,7 +27,16 @@ public partial class SettingsWindow : Window
         {
             UpdatePlacement(); // Windows may have moved.
             UpdateOutputs();
+            UpdateShelves();
         };
+        settings.PropertyChanged += OnSettingChanged;
+        Closed += (_, _) => settings.PropertyChanged -= OnSettingChanged;
+    }
+
+    private void OnSettingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppSettings.Shelves))
+            UpdateShelves();
     }
 
     /// <summary>Redraws the map of monitors, after one was plugged in, removed or rearranged.</summary>
@@ -148,6 +158,7 @@ public partial class SettingsWindow : Window
         UpdateLayout();
         UpdatePlacement();
         UpdateOutputs();
+        UpdateShelves();
     }
 
     private void UpdateOutputs()
@@ -165,6 +176,59 @@ public partial class SettingsWindow : Window
     }
 
     private void OnChooseSoundHome(object sender, RoutedEventArgs e) => ((App)Application.Current).ChooseSoundHome();
+
+    // Groups of apps
+
+    private void UpdateShelves()
+    {
+        if (Shelves is null || !AddShelf.IsVisible)
+            return;
+        Show(Shelves, _settings.Shelves.ConvertAll(shelf => new ShelfChoice(shelf.Folder, shelf.Name, shelf.FindItems().Count)));
+        NoShelves.Visibility = _settings.Shelves.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Show(FolderChoices, DesktopIcons.FindFolders().Where(folder => !_settings.Shelves.Exists(shelf => shelf.Folder == folder))
+            .Select(folder => new ShelfChoice(folder, Shelf.NameOf(folder), 0)).ToList());
+
+        string groups = string.Join('|', _settings.Shelves.Select(shelf => shelf.Folder));
+        List<LooseShortcut> loose = DesktopIcons.FindShortcuts().ConvertAll(path => new LooseShortcut(
+            _settings, ShelfItem.For(path), groups, _settings.Shelves.Find(shelf => shelf.Extras.Contains(path))?.Folder));
+        Show(LooseShortcuts, loose);
+        LoosePart.Visibility = loose.Count > 0 && _settings.Shelves.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnAddShelf(object sender, RoutedEventArgs e) => ShowShelfPanel(true);
+
+    private void OnCancelShelf(object sender, RoutedEventArgs e) => ShowShelfPanel(false);
+
+    private void ShowShelfPanel(bool shown)
+    {
+        AddShelfPanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        AddShelf.IsEnabled = !shown;
+    }
+
+    private void OnPickFolder(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is ShelfChoice choice)
+            ChooseShelfHome(choice.Folder);
+    }
+
+    private void OnPickOtherFolder(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder of apps" };
+        if (dialog.ShowDialog(this) == true)
+            ChooseShelfHome(dialog.FolderName);
+    }
+
+    private void OnRemoveShelf(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is ShelfChoice choice)
+            _settings.RemoveShelf(choice.Folder);
+    }
+
+    private void ChooseShelfHome(string folder)
+    {
+        ShowShelfPanel(false);
+        ((App)Application.Current).ChooseShelfHome(folder);
+    }
 }
 
 /// <summary>A sound output, and whether it's on the desktop control.</summary>

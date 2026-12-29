@@ -82,6 +82,8 @@ internal sealed class WallpaperClickWatcher : IDisposable
     /// <summary>Asks the desktop itself, because other apps' invisible overlays can cover the whole screen.</summary>
     private static bool IsOnIcon(IntPtr desktop, Native.POINT point)
     {
+        if (Native.GetClassName(desktop) != "SysListView32")
+            return false; // The icons are hidden.
         const int self = 0; // The list of icons, rather than something in it.
         Guid type = typeof(IAccessible).GUID;
         try
