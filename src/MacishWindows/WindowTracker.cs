@@ -34,6 +34,7 @@ internal sealed class WindowTracker
 {
     // Windows need a moment to restore and take focus after we ask them to.
     private const int SettleMilliseconds = 600;
+    private const int ReopenMilliseconds = 350; // Some apps close a small window right before opening their real one.
 
     /// <summary>Windows seen on any monitor, to tell a moved window from a new one.</summary>
     private static readonly HashSet<IntPtr> Known = new();
@@ -43,7 +44,10 @@ internal sealed class WindowTracker
     private readonly HashSet<IntPtr> _tucked = new();   // Minimized by us.
     private readonly HashSet<IntPtr> _showing = new();  // Not minimized, last time we looked.
     private readonly List<IntPtr> _cleared = new();     // Put away to show the desktop, topmost first.
+    private readonly List<WindowGroup> _replaced = new(); // Groups that made way for another one, latest last.
     private WindowGroup? _stage;
+    private bool _stageHadFocus;
+    private long _closedAt; // When the stage's last window was closed, or zero.
     private bool _started;
     private long _settledAt; // Compared with Environment.TickCount64.
 
@@ -59,6 +63,16 @@ internal sealed class WindowTracker
         List<IntPtr> open = FindWindows(_monitor); // Topmost first.
         var openSet = open.ToHashSet();
         bool settled = Environment.TickCount64 >= _settledAt;
+
+        if (_stage is not null && _stage.Windows.Count > 0 && _stage.Windows.All(IsClosed))
+        {
+            if (_closedAt == 0)
+                _closedAt = Environment.TickCount64;
+        }
+        else if (_stage is not null)
+        {
+            _closedAt = 0;
+        }
 
         foreach (WindowGroup group in AllGroups)
             group.Windows.RemoveAll(HasLeft);
@@ -87,6 +101,8 @@ internal sealed class WindowTracker
             Focus(top);
         foreach (WindowGroup group in AllGroups)
             group.Update(openSet);
+        if (_stage?.Open.Count > 0)
+            _stageHadFocus = IsStage(foreground);
 
         if (_started && oneGroupAtATime)
             StageOpenedWindow(open, settled);
@@ -106,8 +122,40 @@ internal sealed class WindowTracker
             IsDesktopShown = false; // Something was opened, such as a card or a taskbar button.
 
         if (oneGroupAtATime)
+        {
+            ReopenLast(open);
             TuckAway();
+        }
     }
+
+    /// <summary>
+    /// Once the last window on stage is closed, brings back the group it replaced instead of leaving the
+    /// monitor empty. Not after minimizing or putting away a window, because that's done to get rid of it.
+    /// </summary>
+    private void ReopenLast(List<IntPtr> open)
+    {
+        _replaced.RemoveAll(group => !Waiting.Contains(group));
+        if (_closedAt == 0 || Environment.TickCount64 - _closedAt < ReopenMilliseconds)
+            return;
+        _closedAt = 0;
+        if (IsDesktopShown || open.Any(hwnd => !Native.IsIconic(hwnd)))
+            return; // Something else is there by now.
+        if (_replaced.LastOrDefault(group => group.Open.Count > 0) is not WindowGroup last)
+            return;
+        if (_stageHadFocus)
+        {
+            Activate(last);
+            return;
+        }
+        // It closed by itself, while another monitor was in use. Don't take the focus away from there.
+        PutOnStage(last);
+        foreach (IntPtr hwnd in last.Open.Where(Native.IsIconic))
+            Native.ShowWindowAsync(hwnd, Native.GetRestoreCommand(hwnd));
+        _settledAt = Environment.TickCount64 + SettleMilliseconds;
+    }
+
+    /// <summary>Whether a window is gone, or hidden in the tray. On another virtual desktop, it still counts as visible.</summary>
+    private static bool IsClosed(IntPtr hwnd) => !Native.IsWindow(hwnd) || !Native.IsWindowVisible(hwnd);
 
     /// <summary>
     /// Puts a window that just opened on stage, even if it didn't take focus. That covers new windows,
@@ -361,6 +409,8 @@ internal sealed class WindowTracker
         {
             Waiting.Insert(Math.Max(slot, 0), _stage);
             _strays.UnionWith(_stage.Windows); // No need to wait before putting these away.
+            _replaced.Remove(_stage);
+            _replaced.Add(_stage);
         }
         _stage = group;
     }
