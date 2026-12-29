@@ -10,6 +10,7 @@ A small app that makes Windows 11 feel more like a Mac. It's written in C# (WPF)
 
 - Shows live previews of the windows you aren't using, on each monitor. Click one to bring it into view, and the windows you were using go to the sidebar.
 - Previews lean toward the middle of the screen. Tilting needs Windows 11.
+- Close the window you're using, and the one it replaced comes back.
 - Hides when a window covers it. Touch the screen edge to bring it back, or keep it always visible.
 
 | To do this | Do this |
