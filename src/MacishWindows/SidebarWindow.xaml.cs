@@ -22,6 +22,7 @@ public partial class SidebarWindow : Window
     private const int PreviewMilliseconds = 2500; // Shows the result of a settings change.
     private const double PreviewWidth = 168, PreviewHeight = 104;
     private const double Leaning = 0.16;          // How far previews shrink toward the middle of the screen, from 0 to 1.
+    private static readonly TimeSpan MouseInterval = TimeSpan.FromMilliseconds(60), DragInterval = TimeSpan.FromMilliseconds(15);
     private const int DragThreshold = 8;          // Pixels to move before a click becomes a drag.
     private const double CardHeight = 132, CardWidth = 196; // One card with its padding, in a column and in a row.
 
@@ -30,10 +31,11 @@ public partial class SidebarWindow : Window
     private readonly IconLayer _icons;
     private readonly IntPtr _monitor;
     private readonly WindowDragWatcher _drags;
+    private readonly DropAim _aim = new(); // For windows dragged toward this sidebar.
     private readonly WindowTracker _tracker;
     private readonly ObservableCollection<Card> _cards = new();
     private readonly ObservableCollection<WindowItem> _items = new(); // Every window on every card, for the icon layer.
-    private readonly DispatcherTimer _mouseTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
+    private readonly DispatcherTimer _mouseTimer = new() { Interval = MouseInterval };
     private readonly DispatcherTimer _windowTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly Stopwatch _slideClock = new();
 
@@ -343,16 +345,20 @@ public partial class SidebarWindow : Window
         };
         bool isOut = _slideTo > 0;
 
+        // Look more often during a drag, to notice where it's heading.
+        TimeSpan interval = _drags.Window == IntPtr.Zero ? MouseInterval : DragInterval;
+        if (_mouseTimer.Interval != interval)
+            _mouseTimer.Interval = interval;
         bool windowDrag = _drags.IsMoving;
+        bool canDrop = UpdateAim(mouse, windowDrag);
         long now = Environment.TickCount64;
-        if (atEdge || (isOut && (overCards || (windowDrag && overStrip))) || _ghost is not null)
+        if (atEdge || (isOut && overCards) || canDrop || _ghost is not null)
             _stayOutUntil = Math.Max(_stayOutUntil, now + LingerMilliseconds);
 
         // An empty sidebar still has to come out when a window is dragged to it.
-        bool hasUse = _cards.Count > 0 || (windowDrag && overStrip);
-        bool canDrop = windowDrag && isOut && overStrip;
+        bool hasUse = _cards.Count > 0 || canDrop;
         DropHint.Visibility = canDrop ? Visibility.Visible : Visibility.Collapsed;
-        if (canDrop && _incoming is null && WindowTracker.IsAppWindow(_drags.Window))
+        if (canDrop && _incoming is null && !_drags.IsShrunk)
             ShrinkIncoming(mouse);
         else if (!windowDrag)
             EndIncoming();
@@ -361,6 +367,26 @@ public partial class SidebarWindow : Window
             && (now < _stayOutUntil || (!_tracker.IsDesktopShown && (_settings.AlwaysVisible || !_covered)));
         if (show != isOut)
             SlideTo(show ? 1 : 0);
+    }
+
+    /// <summary>Returns whether the window being dragged would go into this sidebar if it were let go now.</summary>
+    private bool UpdateAim(Native.POINT mouse, bool windowDrag)
+    {
+        if (!windowDrag || !_settings.SidebarEnabled || _fullscreen || !WindowTracker.IsAppWindow(_drags.Window)
+            || Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST) != _monitor)
+        {
+            _aim.Reset();
+            return false;
+        }
+        (int distance, int along) = _mine.Side switch
+        {
+            SidebarSide.Left => (mouse.X - _strip.Right, mouse.Y),
+            SidebarSide.Right => (_strip.Left - mouse.X, mouse.Y),
+            _ => (_strip.Top - mouse.Y, mouse.X),
+        };
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        _aim.Update(distance / dpi, along / dpi);
+        return _aim.IsCaught;
     }
 
     private void SlideTo(double target)
@@ -666,13 +692,13 @@ public partial class SidebarWindow : Window
         EndDrag();
     }
 
-    /// <summary>A window let go over the sidebar goes into it.</summary>
+    /// <summary>A window let go over the sidebar, or on its way there, goes into it.</summary>
     private void OnWindowDropped()
     {
         IntPtr hwnd = _drags.Window;
         Native.GetCursorPos(out Native.POINT mouse);
         DropHint.Visibility = Visibility.Collapsed;
-        if (_slideTo == 0 || !IsOverStrip(mouse) || !_drags.IsMoving || !WindowTracker.IsAppWindow(hwnd))
+        if (!UpdateAim(mouse, _drags.IsMoving))
         {
             EndIncoming();
             return;
@@ -701,7 +727,8 @@ public partial class SidebarWindow : Window
         double fit = Math.Min(PreviewWidth / held.Width, PreviewHeight / held.Height) * CardScale * dpi;
         var size = new Native.SIZE { Width = (int)Math.Round(held.Width * fit), Height = (int)Math.Round(held.Height * fit) };
 
-        _incoming = new DragGhost(hwnd, null, size, held, mouse, findCorner: null, IsOverStrip, Lean);
+        _incoming = new DragGhost(hwnd, null, size, held, mouse, findCorner: null, _ => _aim.IsCaught, Lean);
+        _drags.IsShrunk = true;
         _incoming.Shown += () => _veil ??= WindowVeil.TryCreate(hwnd);
         _incoming.FullSize += () => EndIncoming(); // Pulled away again, so the real window takes over.
         _incoming.Show();
@@ -715,6 +742,7 @@ public partial class SidebarWindow : Window
         WindowVeil? veil = _veil;
         _incoming = null;
         _veil = null;
+        _drags.IsShrunk = false;
         if (liftVeilLater)
         {
             ghost.Close();

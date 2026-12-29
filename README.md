@@ -10,7 +10,7 @@ A Stage Manager style sidebar for each monitor, written in C# (WPF). It's an ear
 - Previews lean toward the middle of the screen, like on a Mac. A setting makes them flat. Tilting needs Windows 11.
 - Windows fly between the sidebar and the screen when you click a card. The speed is a setting.
 - Hides when a window covers it. Touch the screen edge to bring it back.
-- Groups windows on one card. Drag a card onto another to group them, or out into the screen to add it to the windows in use. Right-click a group to split it. Drag an open window onto the sidebar to put it away.
+- Groups windows on one card. Drag a card onto another to group them, or out into the screen to add it to the windows in use. Right-click a group to split it. Drag an open window toward the sidebar to put it away. It shrinks once it's close enough to let go.
 - Click the wallpaper to put away that monitor's windows and sidebar. Click it again to bring them back. A setting makes it clear every monitor. If you use PeekDesktop, quit it first, or both will react.
 - Each monitor has its own side (left, right or bottom) and card size.
 - Settings for background, slide speed, starting with Windows and more. Click the tray icon to open them.
