@@ -33,7 +33,9 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _sidebarEnabled = true;
     private bool _alwaysVisible;
     private bool _oneGroupAtATime = true;
+    private bool _placeWindows = true;
     private bool _showScreenshots = true;
+    private bool _screenshotShortcut = true;
     private bool _showNames;
     private bool _iconGrowsOnHover;
     private double _iconScale = 1, _tilt = 1, _edgePadding = 12, _dropDistance = 80, _holdDistance = 1.25;
@@ -48,6 +50,31 @@ public sealed class AppSettings : INotifyPropertyChanged
     public bool SidebarEnabled { get => _sidebarEnabled; set => Set(ref _sidebarEnabled, value); }
     public bool AlwaysVisible { get => _alwaysVisible; set => Set(ref _alwaysVisible, value); }
     public bool OneGroupAtATime { get => _oneGroupAtATime; set => Set(ref _oneGroupAtATime, value); }
+
+    /// <summary>Whether windows dragged to another monitor go to their app's saved spot.</summary>
+    public bool PlaceWindows { get => _placeWindows; set => Set(ref _placeWindows, value); }
+
+    /// <summary>At most one for each app and monitor.</summary>
+    public List<AppSpot> Spots { get; init; } = new();
+
+    public AppSpot? FindSpot(string app, string monitor) => Spots.Find(spot => spot.IsFor(app, monitor));
+
+    /// <summary>Replaces the app's earlier spot on that monitor.</summary>
+    public void RememberSpot(AppSpot spot)
+    {
+        Spots.RemoveAll(other => other.IsFor(spot.App, spot.Monitor));
+        Spots.Add(spot);
+        Save();
+    }
+
+    public void ForgetSpot(AppSpot spot)
+    {
+        Spots.Remove(spot);
+        Save();
+    }
+
+    /// <summary>Whether Alt+Shift+4 takes one.</summary>
+    public bool ScreenshotShortcut { get => _screenshotShortcut; set => Set(ref _screenshotShortcut, value); }
 
     /// <summary>Whether new screenshots appear in the corner, to drag into an app.</summary>
     public bool ShowScreenshots { get => _showScreenshots; set => Set(ref _showScreenshots, value); }

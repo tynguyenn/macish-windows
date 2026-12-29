@@ -699,6 +699,15 @@ public partial class SidebarWindow : Window
         IntPtr monitor = Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST);
         if (monitor == _monitor && card.Group.Open.Count > 0 && Native.GetRestoreCommand(card.Group.Open[0]) == Native.SW_RESTORE)
             visible = Native.GetMonitorInfo(monitor).Work; // It opens maximized.
+        bool toSpots = monitor != _monitor && _settings.PlaceWindows && !Native.IsKeyDown(Native.VK_CONTROL);
+        if (toSpots && card.Group.Open.Count > 0 && WindowPlacer.FindPlace(_settings, card.Group.Open[0], monitor) is Native.RECT place)
+        {
+            int border = visible.Left - bounds.Left; // Invisible, but part of the window.
+            bounds = visible = place;
+            visible.Left += border;
+            visible.Right -= border;
+            visible.Bottom -= border;
+        }
 
         _dragged = null;
         _ghost = null;
@@ -708,7 +717,7 @@ public partial class SidebarWindow : Window
         ghost.Land(visible, () =>
         {
             _landing = null;
-            OpenDropped(card.Group, bounds, mouse);
+            OpenDropped(card.Group, bounds, mouse, toSpots);
             RefreshWindows(); // Remove the card before showing it again, or its icon would flash back.
             if (_cards.Contains(card))
                 card.SetDragged(false);
@@ -716,13 +725,15 @@ public partial class SidebarWindow : Window
         });
     }
 
-    private void OpenDropped(WindowGroup group, Native.RECT bounds, Native.POINT mouse)
+    /// <param name="toSpots">Whether windows go to their app's saved spot, if there is one.</param>
+    private void OpenDropped(WindowGroup group, Native.RECT bounds, Native.POINT mouse, bool toSpots)
     {
         if (group.Open.Count == 0)
             return;
         IntPtr front = group.Open[0];
 
-        if (Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST) == _monitor)
+        IntPtr monitor = Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST);
+        if (monitor == _monitor)
         {
             // Maximized windows fill the screen wherever they're dropped.
             if (Native.GetRestoreCommand(front) != Native.SW_RESTORE)
@@ -734,6 +745,16 @@ public partial class SidebarWindow : Window
         _tracker.Release(group);
         foreach (IntPtr hwnd in Enumerable.Reverse(group.Open))
         {
+            if (hwnd == front)
+            {
+                Native.OpenAt(hwnd, bounds);
+                continue;
+            }
+            if (toSpots && WindowPlacer.FindPlace(_settings, hwnd, monitor) is Native.RECT place)
+            {
+                Native.OpenAt(hwnd, place);
+                continue;
+            }
             // The rest of the group opens behind the first window, each a little further down.
             int offset = 32 * group.Open.IndexOf(hwnd);
             Native.RECT own = Native.GetPlacement(hwnd).NormalPosition;

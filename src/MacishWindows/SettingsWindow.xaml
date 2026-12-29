@@ -107,6 +107,31 @@
             <Setter Property="Padding" Value="2" />
         </Style>
 
+        <Style x:Key="PushButton" TargetType="Button">
+            <Setter Property="Foreground" Value="#F2F2F2" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="16,0,0,0" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Face" CornerRadius="6" Padding="12,5" Background="#4A4A4A">
+                            <ContentPresenter HorizontalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="#5A5A5A" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="RadioButton">
             <Setter Property="Foreground" Value="#F2F2F2" />
             <Setter Property="Cursor" Value="Hand" />
@@ -258,6 +283,7 @@
                     <ListBoxItem Uid="&#xE790;" Tag="#FF9F0A">Look</ListBoxItem>
                     <ListBoxItem Uid="&#xE8A9;" Tag="#30B357">Groups</ListBoxItem>
                     <ListBoxItem Uid="&#xE7C2;" Tag="#FF375F">Dragging</ListBoxItem>
+                    <ListBoxItem Uid="&#xE7F4;" Tag="#40C8E0">Placement</ListBoxItem>
                     <ListBoxItem Uid="&#xE916;" Tag="#BF5AF2">Animation</ListBoxItem>
                     <ListBoxItem Uid="&#xE713;" Tag="#8E8E93">General</ListBoxItem>
                 </ListBox>
@@ -410,6 +436,65 @@
                 </StackPanel>
 
                 <StackPanel Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Placement" />
+                    <Border Style="{StaticResource Group}">
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Place windows for me" Tag="Drag a window to another monitor and it goes to its saved spot there. Hold Ctrl to skip.">
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding PlaceWindows}" AutomationProperties.Name="Place windows for me" />
+                        </HeaderedContentControl>
+                    </Border>
+                    <TextBlock Text="Open windows" FontSize="15" FontWeight="SemiBold" Margin="4,22,0,2" />
+                    <TextBlock Text="Put a window where you want it, then click Remember spot." Foreground="{StaticResource Subtle}" FontSize="12" Margin="4,0,0,10" />
+                    <Border Style="{StaticResource Group}">
+                        <ItemsControl x:Name="OpenWindows" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel MinHeight="52">
+                                        <Image DockPanel.Dock="Left" Source="{Binding Icon}" Width="26" Height="26" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                                        <Button x:Name="Remember" DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Remember spot" Click="OnRememberSpot" />
+                                        <StackPanel VerticalAlignment="Center" Margin="0,7">
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Monitor}" Foreground="{StaticResource Subtle}" FontSize="12" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsNew}" Value="False">
+                                            <Setter TargetName="Remember" Property="Content" Value="Saved" />
+                                            <Setter TargetName="Remember" Property="IsEnabled" Value="False" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                    <TextBlock Text="Saved spots" FontSize="15" FontWeight="SemiBold" Margin="4,22,0,10" />
+                    <Border Style="{StaticResource Group}">
+                        <Grid>
+                            <TextBlock x:Name="NoSpots" Text="Nothing saved yet." Foreground="{StaticResource Subtle}" Margin="0,16" />
+                            <ItemsControl x:Name="SavedSpots" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel MinHeight="60">
+                                            <Border DockPanel.Dock="Left" Width="{Binding MapWidth}" Height="{x:Static local:SpotChoice.MapHeight}" Margin="0,0,14,0"
+                                                    CornerRadius="4" Background="#3A3A3A" BorderBrush="#5A5A5A" BorderThickness="2">
+                                                <Canvas>
+                                                    <Border Canvas.Left="{Binding X}" Canvas.Top="{Binding Y}" Width="{Binding Width}" Height="{Binding Height}"
+                                                            CornerRadius="2" Background="{StaticResource Accent}" />
+                                                </Canvas>
+                                            </Border>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Remove" Click="OnForgetSpot" />
+                                            <StackPanel VerticalAlignment="Center" Margin="0,7">
+                                                <TextBlock Text="{Binding Spot.Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Monitor}" Foreground="{StaticResource Subtle}" FontSize="12" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="Animation" />
                     <Border Style="{StaticResource Group}">
                         <StackPanel>
@@ -452,6 +537,10 @@
                             <Border Style="{StaticResource Divider}" />
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Show the desktop on all monitors" Tag="When off, only the monitor you click." IsEnabled="{Binding ClickWallpaper}">
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ClickWallpaperAllMonitors}" AutomationProperties.Name="Show the desktop on all monitors" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Take screenshots with Alt+Shift+4" Tag="Opens the Windows Snipping Tool.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ScreenshotShortcut}" AutomationProperties.Name="Take screenshots with Alt+Shift+4" />
                             </HeaderedContentControl>
                             <Border Style="{StaticResource Divider}" />
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Show new screenshots in the corner" Tag="Drag one into an app and it won't stay in your Screenshots folder. Click to open it.">

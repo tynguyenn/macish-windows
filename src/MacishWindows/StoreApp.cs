@@ -35,7 +35,7 @@ internal static class StoreApp
         }
     }
 
-    private static string? GetAppId(IntPtr hwnd)
+    public static string? GetAppId(IntPtr hwnd)
     {
         Guid wanted = typeof(IPropertyStore).GUID;
         if (SHGetPropertyStoreForWindow(hwnd, ref wanted, out IPropertyStore store) != 0)

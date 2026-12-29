@@ -12,6 +12,7 @@ namespace MacishWindows;
 public partial class SettingsWindow : Window
 {
     private readonly AppSettings _settings;
+    private readonly Dictionary<IntPtr, WindowItem> _knownWindows = new();
 
     public SettingsWindow(AppSettings settings)
     {
@@ -19,6 +20,7 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         DataContext = settings;
         UpdateMonitors();
+        Activated += (_, _) => UpdatePlacement(); // Windows may have moved.
     }
 
     /// <summary>Redraws the map of monitors, after one was plugged in, removed or rearranged.</summary>
@@ -28,6 +30,31 @@ public partial class SettingsWindow : Window
         List<MonitorChoice> monitors = MonitorChoice.FindAll(_settings);
         MonitorMap.ItemsSource = monitors;
         MonitorMap.SelectedItem = monitors.FirstOrDefault(monitor => monitor.Settings == selected) ?? monitors.FirstOrDefault();
+        UpdatePlacement();
+    }
+
+    private void UpdatePlacement()
+    {
+        if (OpenWindows is null || !OpenWindows.IsVisible)
+            return;
+        OpenWindows.ItemsSource = OpenWindowChoice.FindAll(_settings, _knownWindows);
+        List<SpotChoice> spots = SpotChoice.FindAll(_settings);
+        SavedSpots.ItemsSource = spots;
+        NoSpots.Visibility = spots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnRememberSpot(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is OpenWindowChoice choice)
+            _settings.RememberSpot(choice.Spot);
+        UpdatePlacement();
+    }
+
+    private void OnForgetSpot(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is SpotChoice choice)
+            _settings.ForgetSpot(choice.Spot);
+        UpdatePlacement();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -43,6 +70,8 @@ public partial class SettingsWindow : Window
             return; // Fires once while the window is still loading.
         for (int i = 0; i < PageHost.Children.Count; i++)
             PageHost.Children[i].Visibility = i == Pages.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLayout();
+        UpdatePlacement();
     }
 }
 

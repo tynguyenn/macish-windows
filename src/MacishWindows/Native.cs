@@ -79,7 +79,8 @@ internal static class Native
     public const uint DWM_TNP_RECTDESTINATION = 0x1;
     public const uint DWM_TNP_VISIBLE = 0x8;
 
-    public const int GWL_EXSTYLE = -20;
+    public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
+    public const long WS_THICKFRAME = 0x40000;
     public const long WS_EX_TRANSPARENT = 0x20;
     public const long WS_EX_TOOLWINDOW = 0x80;
     public const long WS_EX_APPWINDOW = 0x40000;
@@ -199,6 +200,10 @@ internal static class Native
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
     private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref int size);
+
+    public const int VK_CONTROL = 0x11;
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    public static bool IsKeyDown(int key) => GetAsyncKeyState(key) < 0;
 
     public static string GetTitle(IntPtr hwnd)
     {
