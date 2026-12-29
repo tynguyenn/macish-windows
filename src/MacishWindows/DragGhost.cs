@@ -13,7 +13,7 @@ namespace MacishWindows;
 /// </summary>
 internal sealed class DragGhost : Window
 {
-    private const double GrowMilliseconds = 160;
+    private const double GrowMilliseconds = 200;
     private const double SettleMilliseconds = 45; // How quickly it shifts when the mouse should hold another corner.
     private const double CornerPadding = 120;     // From each edge to the mouse: 1.25 inches, clear of the close button.
     private const int AppearMilliseconds = 50;    // The card stays until the copy is surely on screen.
@@ -31,7 +31,6 @@ internal sealed class DragGhost : Window
     private IntPtr _hwnd;
     private LiveCanvas? _canvas;
     private LiveCopy? _copy, _smallCopy; // The small one is drawn with fewer pixels, or its text would look jagged.
-    private bool _rounded;
     private Native.SIZE _fullSize;
     private double _growth; // 0 = card-sized, 1 = full size.
     private readonly Stopwatch _sincePlaced = new();
@@ -135,7 +134,6 @@ internal sealed class DragGhost : Window
         long style = Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE).ToInt64();
         style |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT;
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(style));
-        SetRounded(false);
 
         _canvas = new LiveCanvas(_hwnd);
         _copy = _canvas.Add(_source);
@@ -144,6 +142,7 @@ internal sealed class DragGhost : Window
         if (_fullSize.Width <= 0 || _fullSize.Height <= 0)
         {
             _fullSize = _card;
+            _copy = null;
             // Only without a live copy. Behind one, it would flash whenever the copy appears or goes away.
             Content = new Image { Source = _icon, MaxWidth = 64, MaxHeight = 64 };
         }
@@ -160,14 +159,6 @@ internal sealed class DragGhost : Window
         base.OnClosed(e);
         CompositionTarget.Rendering -= OnFrame;
         _canvas?.Dispose();
-    }
-
-    /// <summary>Rounded windows get a shadow and an outline, which only fit while the copy is flat.</summary>
-    private void SetRounded(bool rounded)
-    {
-        _rounded = rounded;
-        int corners = rounded ? Native.DWMWCP_ROUND : Native.DWMWCP_DONOTROUND;
-        Native.DwmSetWindowAttribute(_hwnd, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref corners, sizeof(int));
     }
 
     private void OnFrame(object? sender, EventArgs e)
@@ -196,16 +187,10 @@ internal sealed class DragGhost : Window
         // Tilted like a card in the sidebar, and flat once it's full-sized.
         var flat = new Native.RECT { Left = x, Top = y, Right = x + width, Bottom = y + height };
         Quad place = Quad.Between(_lean(flat), Quad.From(flat), eased);
-        Native.RECT around = place.Bounds;
-        if (_rounded != (_growth == 1))
-            SetRounded(_growth == 1);
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, around.Left, around.Top, around.Width, around.Height, Native.SWP_NOACTIVATE);
-        // Both have a fixed size, because changing it while moving would make the copy jump.
-        bool small = _smallCopy is not null && _growth < 0.3;
-        LiveCopy? shown = small ? _smallCopy : _copy;
-        shown?.Show(place.Offset(-around.Left, -around.Top), small ? _card : shown.SourceSize, layer: 0);
-        (small ? _copy : _smallCopy)?.Hide();
-        _canvas?.Commit();
+        if (_copy is null)
+            PlaceWindow(place.Bounds); // Just an icon.
+        else
+            DrawCopy(place);
         _sincePlaced.Start();
         if (!_shown && _sincePlaced.ElapsedMilliseconds >= AppearMilliseconds)
         {
@@ -214,5 +199,30 @@ internal sealed class DragGhost : Window
         }
         if (_growth == 1 && !overSidebar)
             FullSize?.Invoke();
+    }
+
+    /// <summary>
+    /// The window covers every monitor and stays put. If it moved and grew with the copy, the two would
+    /// get out of step, and the copy would blink and then jump to its full size.
+    /// </summary>
+    private void DrawCopy(Quad place)
+    {
+        System.Drawing.Rectangle all = System.Windows.Forms.SystemInformation.VirtualScreen;
+        Quad inWindow = place.Offset(-all.Left, -all.Top);
+        // The full-sized one is always there, underneath, because it takes a moment to appear.
+        _copy!.Show(inWindow, _copy.SourceSize, layer: 0);
+        if (_growth < 0.3)
+            _smallCopy?.Show(inWindow, _card, layer: 1);
+        else
+            _smallCopy?.Hide();
+        _canvas!.Commit();
+        PlaceWindow(new Native.RECT { Left = all.Left, Top = all.Top, Right = all.Right, Bottom = all.Bottom });
+    }
+
+    private void PlaceWindow(Native.RECT place)
+    {
+        Native.GetWindowRect(_hwnd, out Native.RECT now);
+        if (!now.Equals(place))
+            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, place.Left, place.Top, place.Width, place.Height, Native.SWP_NOACTIVATE);
     }
 }
