@@ -35,6 +35,14 @@ To save a spot, open Settings > Placement and click **Add app**. Pick an open ap
 - `Alt+Shift+4` opens the Windows Snipping Tool.
 - The new screenshot appears in the bottom right corner for a few seconds. Drag it into an app and it's removed from your Screenshots folder (it goes to the Recycle Bin). Leave it alone and it stays saved. Click it to open it.
 
+### Sound control
+
+A small piece of glass on the desktop. Click to switch between your speakers and headphones, and drag the slider, or scroll, to change the volume. It lies below your windows, so click the wallpaper if something covers it. Drag it by an empty part to move it.
+
+Settings > Sound has a clear or frosted look, and which outputs to switch between. The glass needs Windows 11.
+
+If your speakers and headphones share one sound card and show up as a single output, look in its own app for an option to split the front and back ports. In Realtek Audio Console, it's under Device advanced settings.
+
 ## Setup
 
 1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download).
@@ -62,6 +70,7 @@ Click the tray icon to open them.
 | Dragging | How close to the sidebar a window shrinks, and where the cursor holds it |
 | Placement | Saved spots for your apps |
 | Animation | Speeds |
+| Sound | The sound control's look and position, and its outputs |
 | General | Start with Windows, wallpaper clicks, screenshots |
 
 ## The older script
