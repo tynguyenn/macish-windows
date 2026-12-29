@@ -175,6 +175,21 @@ public partial class SidebarWindow : Window
         RefreshWindows();
     }
 
+    /// <summary>Opens a window at a place on some monitor, even if it's waiting in this sidebar.</summary>
+    internal void TakeOut(IntPtr hwnd, IntPtr monitor)
+    {
+        _swap?.FinishNow();
+        _landing?.LandNow();
+        _tracker.TakeOut(hwnd, join: monitor == _monitor);
+    }
+
+    /// <summary>Puts a window in this sidebar, to come back at the given place.</summary>
+    internal void PutAway(IntPtr hwnd, Native.RECT bounds, bool maximized)
+    {
+        _tracker.SendToSidebar(hwnd, bounds, maximized);
+        RefreshWindows();
+    }
+
     internal bool IsDesktopShown => _tracker.IsDesktopShown;
 
     /// <summary>Clears this monitor, sidebar included, or puts everything back.</summary>
@@ -700,13 +715,27 @@ public partial class SidebarWindow : Window
         if (monitor == _monitor && card.Group.Open.Count > 0 && Native.GetRestoreCommand(card.Group.Open[0]) == Native.SW_RESTORE)
             visible = Native.GetMonitorInfo(monitor).Work; // It opens maximized.
         bool toSpots = monitor != _monitor && _settings.PlaceWindows && !Native.IsKeyDown(Native.VK_CONTROL);
-        if (toSpots && card.Group.Open.Count > 0 && WindowPlacer.FindPlace(_settings, card.Group.Open[0], monitor) is Native.RECT place)
+        bool maximize = false;
+        if (toSpots && card.Group.Open.Count > 0)
         {
+            IntPtr front = card.Group.Open[0];
             int border = visible.Left - bounds.Left; // Invisible, but part of the window.
-            bounds = visible = place;
+            if (WindowPlacer.FindPlace(_settings, front, monitor) is Native.RECT place)
+            {
+                RememberPlace(front);
+                bounds = place;
+            }
+            else if (WindowPlacer.TakeEarlier(_settings, front, monitor) is WindowPlacer.Earlier earlier)
+            {
+                bounds = WindowPlacer.Resize(bounds, earlier, mouse, monitor);
+                maximize = earlier.Maximized;
+            }
+            visible = bounds;
             visible.Left += border;
             visible.Right -= border;
             visible.Bottom -= border;
+            if (maximize)
+                visible = Native.GetMonitorInfo(monitor).Work;
         }
 
         _dragged = null;
@@ -718,6 +747,8 @@ public partial class SidebarWindow : Window
         {
             _landing = null;
             OpenDropped(card.Group, bounds, mouse, toSpots);
+            if (maximize && card.Group.Open.Count > 0)
+                Native.ShowWindowAsync(card.Group.Open[0], Native.SW_SHOWMAXIMIZED);
             RefreshWindows(); // Remove the card before showing it again, or its icon would flash back.
             if (_cards.Contains(card))
                 card.SetDragged(false);
@@ -752,12 +783,15 @@ public partial class SidebarWindow : Window
             }
             if (toSpots && WindowPlacer.FindPlace(_settings, hwnd, monitor) is Native.RECT place)
             {
+                RememberPlace(hwnd);
                 Native.OpenAt(hwnd, place);
                 continue;
             }
             // The rest of the group opens behind the first window, each a little further down.
             int offset = 32 * group.Open.IndexOf(hwnd);
             Native.RECT own = Native.GetPlacement(hwnd).NormalPosition;
+            if (toSpots && WindowPlacer.TakeEarlier(_settings, hwnd, monitor) is WindowPlacer.Earlier earlier)
+                own = new Native.RECT { Right = earlier.Width, Bottom = earlier.Height };
             Native.OpenAt(hwnd, new Native.RECT
             {
                 Left = bounds.Left + offset,
@@ -768,6 +802,9 @@ public partial class SidebarWindow : Window
         }
         Native.SetForegroundWindow(front);
     }
+
+    private void RememberPlace(IntPtr hwnd) => WindowPlacer.Remember(hwnd, _monitor, WindowPlacer.GetNormalPlace(hwnd),
+        maximized: Native.GetRestoreCommand(hwnd) == Native.SW_RESTORE);
 
     private bool IsOverStrip(Native.POINT point) => _strip.Contains(point);
 
@@ -790,9 +827,18 @@ public partial class SidebarWindow : Window
         }
 
         Native.RECT bounds = _drags.StartBounds;
+        bool maximized = _drags.StartedMaximized;
         if (_drags.StartMonitor != _monitor)
+        {
+            if (WindowPlacer.TakeEarlier(_settings, hwnd, _monitor) is WindowPlacer.Earlier earlier)
+            {
+                bounds.Right = bounds.Left + earlier.Width;
+                bounds.Bottom = bounds.Top + earlier.Height;
+                maximized = earlier.Maximized;
+            }
             CenterOnMonitor(ref bounds); // It came from another monitor, so it can't go back there.
-        _tracker.SendToSidebar(hwnd, bounds, _drags.StartedMaximized);
+        }
+        _tracker.SendToSidebar(hwnd, bounds, maximized);
         RefreshWindows();
         EndIncoming(liftVeilLater: true);
     }

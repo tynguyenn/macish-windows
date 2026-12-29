@@ -5,7 +5,7 @@ using System.Linq;
 namespace MacishWindows;
 
 /// <summary>A connected monitor, and where to draw it on the small map in Settings.</summary>
-public sealed record MonitorChoice(string Name, string Label, MonitorSettings Settings, double X, double Y, double Width, double Height)
+public sealed record MonitorChoice(string Id, string Name, string Label, MonitorSettings Settings, double X, double Y, double Width, double Height)
 {
     public const double MapWidth = 280, MapHeight = 130;
     private const double Gap = 4;
@@ -29,9 +29,10 @@ public sealed record MonitorChoice(string Name, string Label, MonitorSettings Se
             Native.RECT area = infos[i].Monitor;
             bool main = (infos[i].Flags & Native.MONITORINFOF_PRIMARY) != 0;
             string label = main ? "Main" : $"{i + 1}";
-            choices.Add(new MonitorChoice(
+            string id = Native.GetMonitorId(monitors[i]);
+            choices.Add(new MonitorChoice(id,
                 $"{(main ? "Main monitor" : $"Monitor {i + 1}")} ({area.Width} x {area.Height})", label,
-                settings.ForMonitor(Native.GetMonitorId(monitors[i])),
+                settings.ForMonitor(id),
                 marginX + (area.Left - left) * scale, marginY + (area.Top - top) * scale,
                 area.Width * scale - Gap, area.Height * scale - Gap));
         }

@@ -18,14 +18,6 @@ public sealed record AppSpot
 
     internal bool IsFor(string app, string monitor) => App.Equals(app, StringComparison.OrdinalIgnoreCase) && Monitor == monitor;
 
-    /// <summary>Whether it's the same spot, give or take a few pixels.</summary>
-    internal bool IsNear(AppSpot other)
-    {
-        const double near = 0.004;
-        return Math.Abs(Left - other.Left) < near && Math.Abs(Top - other.Top) < near
-            && Math.Abs(Width - other.Width) < near && Math.Abs(Height - other.Height) < near;
-    }
-
     internal Native.RECT On(Native.RECT work)
     {
         var place = new Native.RECT

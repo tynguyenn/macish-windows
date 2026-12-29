@@ -13,6 +13,8 @@ public partial class SettingsWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly Dictionary<IntPtr, WindowItem> _knownWindows = new();
+    private List<AppChoice> _openApps = new();
+    private AppChoice? _picked; // Being added, until it has a monitor.
 
     public SettingsWindow(AppSettings settings)
     {
@@ -35,19 +37,66 @@ public partial class SettingsWindow : Window
 
     private void UpdatePlacement()
     {
-        if (OpenWindows is null || !OpenWindows.IsVisible)
+        if (SavedSpots is null || !SavedSpots.IsVisible)
             return;
-        OpenWindows.ItemsSource = OpenWindowChoice.FindAll(_settings, _knownWindows);
-        List<SpotChoice> spots = SpotChoice.FindAll(_settings);
-        SavedSpots.ItemsSource = spots;
+        _openApps = AppChoice.FindAll(_knownWindows);
+        List<SpotChoice> spots = SpotChoice.FindAll(_settings, _openApps);
+        Show(SavedSpots, spots);
         NoSpots.Visibility = spots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_picked is null)
+            Show(AppChoices, _openApps);
     }
 
-    private void OnRememberSpot(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// Only redraws a list if it changed. This runs when the window is activated, which can be the start of
+    /// a click on one of its buttons, and a new button would miss the rest of the click.
+    /// </summary>
+    private static void Show<T>(ItemsControl list, List<T> items)
     {
-        if (((FrameworkElement)sender).DataContext is OpenWindowChoice choice)
-            _settings.RememberSpot(choice.Spot);
+        if (list.ItemsSource is not List<T> shown || !shown.SequenceEqual(items))
+            list.ItemsSource = items;
+    }
+
+    // Adding an app: pick it, pick a monitor, and then put its window in place.
+
+    private void OnAddApp(object sender, RoutedEventArgs e)
+    {
+        _picked = null;
         UpdatePlacement();
+        ShowAddPanel(_openApps.Count > 0 ? "Which app?" : "Open the app first, then come back here.");
+    }
+
+    private void OnPickApp(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not AppChoice app)
+            return;
+        _picked = app;
+        List<MonitorChoice> monitors = MonitorChoice.FindAll(_settings);
+        if (monitors.Count == 1)
+        {
+            Place(_picked, monitors[0]);
+            return;
+        }
+        MonitorChoices.ItemsSource = monitors;
+        ShowAddPanel($"Which monitor should {_picked.Name} have a spot on?");
+    }
+
+    private void OnPickMonitor(object sender, RoutedEventArgs e)
+    {
+        if (_picked is not null && ((FrameworkElement)sender).DataContext is MonitorChoice monitor)
+            Place(_picked, monitor);
+    }
+
+    private void OnCancelAdd(object sender, RoutedEventArgs e) => HideAddPanel();
+
+    private void OnChangeSpot(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not SpotChoice { Spot: AppSpot spot })
+            return;
+        AppChoice? app = _openApps.Find(app => app.App.Equals(spot.App, StringComparison.OrdinalIgnoreCase));
+        MonitorChoice? monitor = MonitorChoice.FindAll(_settings).Find(monitor => monitor.Id == spot.Monitor);
+        if (app is not null && monitor is not null)
+            Place(app, monitor);
     }
 
     private void OnForgetSpot(object sender, RoutedEventArgs e)
@@ -55,6 +104,28 @@ public partial class SettingsWindow : Window
         if (((FrameworkElement)sender).DataContext is SpotChoice choice)
             _settings.ForgetSpot(choice.Spot);
         UpdatePlacement();
+    }
+
+    private void Place(AppChoice app, MonitorChoice monitor)
+    {
+        HideAddPanel();
+        SpotEditor.Start(_settings, app, monitor, done: UpdatePlacement);
+    }
+
+    private void ShowAddPanel(string question)
+    {
+        AddQuestion.Text = question;
+        AppChoices.Visibility = _picked is null ? Visibility.Visible : Visibility.Collapsed;
+        MonitorChoices.Visibility = _picked is null ? Visibility.Collapsed : Visibility.Visible;
+        AddPanel.Visibility = Visibility.Visible;
+        AddApp.IsEnabled = false;
+    }
+
+    private void HideAddPanel()
+    {
+        _picked = null;
+        AddPanel.Visibility = Visibility.Collapsed;
+        AddApp.IsEnabled = true;
     }
 
     protected override void OnSourceInitialized(EventArgs e)

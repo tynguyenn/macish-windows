@@ -120,6 +120,23 @@ public partial class App : Application
         };
     }
 
+    /// <summary>Opens a window at a place on screen, taking it out of its sidebar if it's in one.</summary>
+    internal void OpenWindow(IntPtr hwnd, Native.RECT place)
+    {
+        IntPtr monitor = Native.MonitorFromRect(ref place, Native.MONITOR_DEFAULTTONEAREST);
+        foreach (SidebarWindow sidebar in _sidebars.Values)
+            sidebar.TakeOut(hwnd, monitor);
+        Native.OpenAt(hwnd, place);
+        Native.SetForegroundWindow(hwnd);
+    }
+
+    /// <summary>Puts a window back in the sidebar of the monitor it came from.</summary>
+    internal void PutAway(IntPtr hwnd, IntPtr monitor, Native.RECT place, bool maximized)
+    {
+        if (_sidebars.TryGetValue(monitor, out SidebarWindow? sidebar))
+            sidebar.PutAway(hwnd, place, maximized);
+    }
+
     internal void ToggleDesktop(SidebarWindow clicked)
     {
         bool show = !clicked.IsDesktopShown;

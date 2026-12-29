@@ -5,13 +5,14 @@ using System.Windows.Media;
 
 namespace MacishWindows;
 
-/// <summary>An open window whose spot can be saved in Settings.</summary>
-public sealed record OpenWindowChoice(string Name, string Monitor, ImageSource? Icon, AppSpot Spot, bool IsNew)
+/// <summary>An open app that can get a saved spot in Settings.</summary>
+public sealed record AppChoice(string App, string Name, ImageSource? Icon, IntPtr Window)
 {
+    /// <summary>Each open app once, with the window that was used last.</summary>
     /// <param name="known">Names and icons from earlier, because loading them takes a moment.</param>
-    internal static List<OpenWindowChoice> FindAll(AppSettings settings, Dictionary<IntPtr, WindowItem> known)
+    internal static List<AppChoice> FindAll(Dictionary<IntPtr, WindowItem> known)
     {
-        var windows = new List<IntPtr>();
+        var windows = new List<IntPtr>(); // Topmost first.
         Native.EnumWindows((hwnd, _) =>
         {
             Native.GetWindowThreadProcessId(hwnd, out uint process);
@@ -20,45 +21,39 @@ public sealed record OpenWindowChoice(string Name, string Monitor, ImageSource? 
             return true;
         }, IntPtr.Zero);
 
-        List<MonitorChoice> monitors = MonitorChoice.FindAll(settings);
-        var choices = new List<OpenWindowChoice>();
-        foreach (IntPtr hwnd in windows)
+        var choices = new List<AppChoice>();
+        foreach (IntPtr hwnd in windows.OrderBy(Native.IsIconic))
         {
+            if (WindowPlacer.GetApp(hwnd) is not string app || choices.Any(choice => choice.App.Equals(app, StringComparison.OrdinalIgnoreCase)))
+                continue;
             if (!known.TryGetValue(hwnd, out WindowItem? item))
                 known[hwnd] = item = new WindowItem(hwnd);
-            if (WindowPlacer.Measure(hwnd, item.AppName) is not AppSpot spot)
-                continue;
-            bool isNew = settings.FindSpot(spot.App, spot.Monitor)?.IsNear(spot) != true;
-            choices.Add(new OpenWindowChoice(item.AppName, SpotChoice.NameMonitor(settings, monitors, spot.Monitor), item.Icon, spot, isNew));
+            choices.Add(new AppChoice(app, item.AppName, item.Icon, hwnd));
         }
         return choices.OrderBy(choice => choice.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 }
 
 /// <summary>A saved spot, with a small picture of where it is on its monitor.</summary>
-public sealed record SpotChoice(AppSpot Spot, string Monitor, double MapWidth, double X, double Y, double Width, double Height)
+/// <param name="CanChange">Whether its app and monitor are both there.</param>
+public sealed record SpotChoice(AppSpot Spot, string MonitorName, bool CanChange, double MapWidth, double X, double Y, double Width, double Height)
 {
     public const double MapHeight = 40;
     private const double Border = 2; // Around the picture.
 
-    internal static List<SpotChoice> FindAll(AppSettings settings)
+    internal static List<SpotChoice> FindAll(AppSettings settings, List<AppChoice> open)
     {
         List<MonitorChoice> monitors = MonitorChoice.FindAll(settings);
         return settings.Spots.OrderBy(spot => spot.Name, StringComparer.CurrentCultureIgnoreCase).Select(spot =>
         {
-            MonitorChoice? monitor = Find(settings, monitors, spot.Monitor);
+            MonitorChoice? monitor = monitors.FirstOrDefault(monitor => monitor.Id == spot.Monitor);
             double height = MapHeight - 2 * Border, width = height * (monitor is null ? 16 / 9.0 : monitor.Width / monitor.Height);
             // Windows can stick out a little, because of their invisible borders.
             double left = Math.Clamp(spot.Left, 0, 1), top = Math.Clamp(spot.Top, 0, 1);
             double right = Math.Clamp(spot.Left + spot.Width, left, 1), bottom = Math.Clamp(spot.Top + spot.Height, top, 1);
-            return new SpotChoice(spot, NameMonitor(settings, monitors, spot.Monitor), width + 2 * Border,
+            bool canChange = monitor is not null && open.Any(app => app.App.Equals(spot.App, StringComparison.OrdinalIgnoreCase));
+            return new SpotChoice(spot, monitor?.Name ?? "A monitor that isn't connected", canChange, width + 2 * Border,
                 left * width, top * height, (right - left) * width, (bottom - top) * height);
         }).ToList();
     }
-
-    internal static string NameMonitor(AppSettings settings, List<MonitorChoice> monitors, string id) =>
-        Find(settings, monitors, id)?.Name ?? "A monitor that isn't connected";
-
-    private static MonitorChoice? Find(AppSettings settings, List<MonitorChoice> monitors, string id) =>
-        settings.Monitors.TryGetValue(id, out MonitorSettings? found) ? monitors.FirstOrDefault(monitor => monitor.Settings == found) : null;
 }
