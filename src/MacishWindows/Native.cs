@@ -14,6 +14,7 @@ internal static class Native
         public int Left, Top, Right, Bottom;
         public readonly int Width => Right - Left;
         public readonly int Height => Bottom - Top;
+        public readonly bool Contains(POINT point) => point.X >= Left && point.X < Right && point.Y >= Top && point.Y < Bottom;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -52,6 +53,28 @@ internal static class Native
         [MarshalAs(UnmanagedType.Bool)] public bool Visible;
         [MarshalAs(UnmanagedType.Bool)] public bool SourceClientAreaOnly;
     }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFOEX
+    {
+        public MONITORINFO Info;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DISPLAY_DEVICE
+    {
+        public int Size;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key;
+    }
+
+    public const uint MONITORINFOF_PRIMARY = 1;
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfoEx(IntPtr monitor, ref MONITORINFOEX info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevices(string device, uint index, ref DISPLAY_DEVICE found, uint flags);
 
     public const uint DWM_TNP_RECTDESTINATION = 0x1;
     public const uint DWM_TNP_VISIBLE = 0x8;
@@ -265,6 +288,18 @@ internal static class Native
         var info = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() };
         GetMonitorInfo(monitor, ref info);
         return info;
+    }
+
+    /// <summary>A name for the physical monitor that stays the same after restarting or unplugging it.</summary>
+    public static string GetMonitorId(IntPtr monitor)
+    {
+        const uint interfaceName = 1;
+        var info = new MONITORINFOEX();
+        info.Info.Size = Marshal.SizeOf<MONITORINFOEX>();
+        if (!GetMonitorInfoEx(monitor, ref info))
+            return "unknown";
+        var device = new DISPLAY_DEVICE { Size = Marshal.SizeOf<DISPLAY_DEVICE>() };
+        return EnumDisplayDevices(info.Device, 0, ref device, interfaceName) && device.Id.Length > 0 ? device.Id : info.Device;
     }
 
     /// <summary>The window's monitor, or the one it will restore to when minimized.</summary>

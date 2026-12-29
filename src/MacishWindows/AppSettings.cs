@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -8,7 +9,7 @@ using Microsoft.Win32;
 
 namespace MacishWindows;
 
-public enum SidebarSide { Left, Right }
+public enum SidebarSide { Left, Right, Bottom }
 public enum SidebarBackground { Clear, Frosted }
 public enum CardSize { Small, Medium, Large }
 public enum SlideSpeed { Off, Fast, Normal, Slow }
@@ -34,9 +35,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _oneGroupAtATime = true;
     private bool _clickWallpaper = true;
     private bool _clickWallpaperAllMonitors;
-    private SidebarSide _side = SidebarSide.Left;
     private SidebarBackground _background = SidebarBackground.Clear;
-    private CardSize _cardSize = CardSize.Medium;
     private SlideSpeed _slideSpeed = SlideSpeed.Normal;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -46,10 +45,28 @@ public sealed class AppSettings : INotifyPropertyChanged
     public bool OneGroupAtATime { get => _oneGroupAtATime; set => Set(ref _oneGroupAtATime, value); }
     public bool ClickWallpaper { get => _clickWallpaper; set => Set(ref _clickWallpaper, value); }
     public bool ClickWallpaperAllMonitors { get => _clickWallpaperAllMonitors; set => Set(ref _clickWallpaperAllMonitors, value); }
-    public SidebarSide Side { get => _side; set => Set(ref _side, value); }
     public SidebarBackground Background { get => _background; set => Set(ref _background, value); }
-    public CardSize CardSize { get => _cardSize; set => Set(ref _cardSize, value); }
     public SlideSpeed SlideSpeed { get => _slideSpeed; set => Set(ref _slideSpeed, value); }
+
+    /// <summary>By <see cref="Native.GetMonitorId"/>. Monitors that aren't connected keep their settings.</summary>
+    public Dictionary<string, MonitorSettings> Monitors { get; init; } = new();
+
+    // From before each monitor had its own settings. New monitors start with these.
+    [JsonPropertyName("Side")] public SidebarSide DefaultSide { get; init; } = SidebarSide.Left;
+    [JsonPropertyName("CardSize")] public CardSize DefaultCardSize { get; init; } = CardSize.Medium;
+
+    public MonitorSettings ForMonitor(string id)
+    {
+        if (Monitors.TryGetValue(id, out MonitorSettings? monitor))
+            return monitor;
+        monitor = new MonitorSettings
+        {
+            Side = DefaultSide,
+            CardScale = DefaultCardSize switch { CardSize.Small => 0.8, CardSize.Large => 1.25, _ => 1 },
+        };
+        monitor.PropertyChanged += (_, _) => Save();
+        return Monitors[id] = monitor;
+    }
 
     /// <summary>Kept in the Windows startup list instead of our file, so it always shows the real state.</summary>
     [JsonIgnore]
@@ -82,6 +99,8 @@ public sealed class AppSettings : INotifyPropertyChanged
         {
             settings = new AppSettings(); // First run, or an unreadable file: use the defaults.
         }
+        foreach (MonitorSettings monitor in settings.Monitors.Values)
+            monitor.PropertyChanged += (_, _) => settings.Save();
         settings._loaded = true;
         return settings;
     }

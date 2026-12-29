@@ -7,12 +7,36 @@
         Topmost="True" Background="Transparent" FontFamily="Segoe UI Variable Text, Segoe UI">
 
     <!-- The app icons are in IconLayer, because nothing here can draw over a live preview. -->
-    <Grid x:Name="Strip" HorizontalAlignment="Left">
+    <Grid x:Name="Strip">
         <Grid VerticalAlignment="Center">
             <!-- Shows when a window dragged over the sidebar can be dropped. Wraps the cards, or fits one if there are none. -->
-            <Border x:Name="DropHint" Visibility="Collapsed" MinHeight="132" Margin="4,0" CornerRadius="14" Background="#73808080" />
+            <Border x:Name="DropHint" Visibility="Collapsed" CornerRadius="14" Background="#73808080" />
             <StackPanel VerticalAlignment="Center">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Bottom">
+                                <Setter Property="Orientation" Value="Horizontal" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
                 <ItemsControl x:Name="Cards">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Bottom">
+                                                <Setter Property="Orientation" Value="Horizontal" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                            </StackPanel>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Click="OnCardClick" MouseRightButtonUp="OnCardRightClick" MouseEnter="OnCardHover" MouseLeave="OnCardHover"
@@ -21,7 +45,7 @@
                                     <ControlTemplate TargetType="Button">
                                         <!-- Transparent rather than empty, so the whole card is clickable. -->
                                         <Border x:Name="Frame" Background="Transparent" Padding="0,14,18,14">
-                                            <ItemsControl ItemsSource="{Binding Windows}" Focusable="False" Height="104">
+                                            <ItemsControl x:Name="Previews" ItemsSource="{Binding Windows}" Focusable="False" Height="104">
                                                 <ItemsControl.ItemsPanel>
                                                     <ItemsPanelTemplate>
                                                         <Grid />
@@ -39,6 +63,10 @@
                                             <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Right">
                                                 <Setter TargetName="Frame" Property="Padding" Value="18,14,0,14" />
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Bottom">
+                                                <Setter TargetName="Frame" Property="Padding" Value="14,18,14,0" />
+                                                <Setter TargetName="Previews" Property="Width" Value="168" />
+                                            </DataTrigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Button.Template>
@@ -46,7 +74,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock x:Name="MoreText" Foreground="White" FontSize="12" HorizontalAlignment="Center" Margin="0,8,0,0">
+                <TextBlock x:Name="MoreText" Foreground="White" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,8,8,0">
                     <TextBlock.Effect>
                         <DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.9" />
                     </TextBlock.Effect>

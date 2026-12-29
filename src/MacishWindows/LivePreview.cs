@@ -104,8 +104,13 @@ public sealed class LivePreview : FrameworkElement
             double lift = area.Height * StackStep * slot.PreviewDepth;
             double scale = Math.Min(area.Width / size.Width, area.Height / size.Height) * shrink;
             double width = size.Width * scale, height = size.Height * scale;
-            rect.Left = (int)Math.Round(Edge == SidebarSide.Left ? area.Left : area.Right - width);
-            rect.Top = (int)Math.Round(slot.PreviewCount > 1 ? area.Bottom - lift - height : area.Y + (area.Height - height) / 2);
+            rect.Left = (int)Math.Round(Edge switch
+            {
+                SidebarSide.Left => area.Left,
+                SidebarSide.Right => area.Right - width,
+                _ => area.X + (area.Width - width) / 2,
+            });
+            rect.Top = (int)Math.Round(slot.PreviewCount > 1 || Edge == SidebarSide.Bottom ? area.Bottom - lift - height : area.Y + (area.Height - height) / 2);
             rect.Right = rect.Left + (int)Math.Round(width);
             rect.Bottom = rect.Top + (int)Math.Round(height);
         }
@@ -149,9 +154,11 @@ public sealed class LivePreview : FrameworkElement
         double bottom = alone ? preview.Bottom * fromPixels.M22 : area.Bottom;
         bool atBottom = alone ? hasPreview : slot.PreviewCount > 0;
         double x = Edge == SidebarSide.Left ? area.Left + inset : area.Right - inset - size;
-        double y = atBottom
-            ? bottom - size * 0.7 // Mostly over the preview, sticking out a little.
-            : area.Top + (area.Height - size) / 2;
+        if (Edge == SidebarSide.Bottom && hasPreview)
+            x = preview.Right * fromPixels.M11 - size * 0.7 - step * slot.IconIndex; // Sticks out sideways instead of down.
+        double y = !atBottom ? area.Top + (area.Height - size) / 2
+            : Edge == SidebarSide.Bottom ? bottom - IconInset * cardScale - size
+            : bottom - size * 0.7; // Mostly over the preview, sticking out a little.
         item.IconBounds = new Rect(x, y, size, size);
     }
 }

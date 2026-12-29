@@ -18,7 +18,7 @@ public partial class IconLayer : Window
         Icons.ItemsSource = items;
     }
 
-    private const double Overhang = 14; // Room above and below for shadows and icons that grow.
+    private const double Overhang = 14; // Room beside the cards for shadows and icons that grow.
 
     private IntPtr _hwnd;
 
@@ -26,15 +26,27 @@ public partial class IconLayer : Window
     /// Covers the sidebar and slides the icons inside it, so they get cut off at its edges.
     /// Resizing a see-through window on every frame would be slow.
     /// </summary>
-    internal void Place(Native.RECT strip, int offset, bool visible)
+    /// <param name="offsetX">How far the icons have slid out of the area, in pixels.</param>
+    /// <param name="alongBottom">Whether the cards are in a row, rather than a column.</param>
+    internal void Place(Native.RECT strip, int offsetX, int offsetY, bool alongBottom, bool visible)
     {
         if (_hwnd == IntPtr.Zero)
             return;
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         int overhang = (int)Math.Round(Overhang * dpi);
-        strip.Top -= overhang;
-        strip.Bottom += overhang;
-        Icons.RenderTransform = new TranslateTransform(offset / dpi, overhang / dpi);
+        if (alongBottom)
+        {
+            strip.Left -= overhang;
+            strip.Right += overhang;
+            offsetX += overhang;
+        }
+        else
+        {
+            strip.Top -= overhang;
+            strip.Bottom += overhang;
+            offsetY += overhang;
+        }
+        Icons.RenderTransform = new TranslateTransform(offsetX / dpi, offsetY / dpi);
 
         Native.GetWindowRect(_hwnd, out Native.RECT current);
         if (current.Equals(strip) && Native.IsWindowVisible(_hwnd) == visible)

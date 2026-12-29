@@ -73,9 +73,10 @@ public partial class App : Application
         }
         foreach (IntPtr added in monitors.Except(_sidebars.Keys).ToList())
         {
-            _sidebars[added] = new SidebarWindow(_settings, _drags!, added);
+            _sidebars[added] = new SidebarWindow(_settings, _settings.ForMonitor(Native.GetMonitorId(added)), _drags!, added);
             _sidebars[added].Show();
         }
+        _settingsWindow?.UpdateMonitors();
     }
 
     /// <summary>Only watches the mouse while the setting is on.</summary>
