@@ -1,3 +1,5 @@
+<img src="src/MacishWindows/icon.png" width="96" alt="">
+
 # macish-windows
 
 Small tweaks that make Windows 11 feel more like a Mac.
