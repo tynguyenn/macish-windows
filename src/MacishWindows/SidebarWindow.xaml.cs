@@ -35,7 +35,8 @@ public partial class SidebarWindow : Window
     private readonly WindowTracker _tracker;
     private readonly ObservableCollection<Card> _cards = new();
     private readonly ObservableCollection<WindowItem> _items = new(); // Every window on every card, for the icon layer.
-    private readonly DispatcherTimer _mouseTimer = new() { Interval = MouseInterval };
+    // Ahead of drawing, or it would hardly get a turn while a copy is moving.
+    private readonly DispatcherTimer _mouseTimer = new(DispatcherPriority.Normal) { Interval = MouseInterval };
     private readonly DispatcherTimer _windowTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly Stopwatch _slideClock = new();
 
