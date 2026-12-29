@@ -77,7 +77,6 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevices(string device, uint index, ref DISPLAY_DEVICE found, uint flags);
 
     public const uint DWM_TNP_RECTDESTINATION = 0x1;
-    public const uint DWM_TNP_RECTSOURCE = 0x2;
     public const uint DWM_TNP_VISIBLE = 0x8;
 
     public const int GWL_EXSTYLE = -20;
@@ -171,6 +170,9 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(uint processId);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    /// <summary>Waits until the screen has been drawn once more.</summary>
+    [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);

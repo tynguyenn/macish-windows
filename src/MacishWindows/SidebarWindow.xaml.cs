@@ -50,6 +50,7 @@ public partial class SidebarWindow : Window
     private Card? _dragged;
     private Native.POINT _dragStart;
     private DragGhost? _ghost;   // Only exists while a card is dragged.
+    private DragGhost? _landing; // A dropped one, until its window opens.
     private DragGhost? _incoming; // Stands in for a window dragged over the sidebar.
     private WindowVeil? _veil;    // Hides that window meanwhile.
     private SwapAnimation? _swap; // The latest one, which may be over.
@@ -143,6 +144,7 @@ public partial class SidebarWindow : Window
         _mine.PropertyChanged -= OnSettingsChanged;
         _drags.Dropped -= OnWindowDropped;
         EndIncoming();
+        _landing?.LandNow();
         _swap?.FinishNow(); // Or it could leave windows invisible.
         _tracker.RestoreAll();
         Canvas.Dispose();
@@ -190,7 +192,7 @@ public partial class SidebarWindow : Window
 
     private void RefreshWindows()
     {
-        if (_ghost is not null)
+        if (_ghost is not null || _landing is not null)
             return; // Keep the cards still during a drag.
         UpdateScreen();
         _tracker.Refresh(OneGroupAtATime && _drags.Window == IntPtr.Zero); // Never put a window away mid-drag.
@@ -554,6 +556,7 @@ public partial class SidebarWindow : Window
     {
         base.OnPreviewMouseLeftButtonDown(e);
         _swap?.FinishNow();
+        _landing?.LandNow();
         Native.GetCursorPos(out _dragStart);
         _dragged = CardAt(_dragStart);
     }
@@ -643,21 +646,41 @@ public partial class SidebarWindow : Window
         }
         else
         {
-            OpenDropped(dragged.Group, ghost, mouse);
-            _ghost = null; // It closes by itself, once the window is open.
-            ghost.CloseAfterDrop();
-            RefreshWindows(); // Remove the card before ending the drag, or its icon would flash back.
-            EndDrag();
+            LandDropped(dragged, ghost, mouse);
+            return;
         }
         RefreshWindows();
     }
 
-    private void OpenDropped(WindowGroup group, DragGhost ghost, Native.POINT mouse)
+    /// <summary>Lets the copy get to where the window goes, and then opens the window.</summary>
+    private void LandDropped(Card card, DragGhost ghost, Native.POINT mouse)
+    {
+        (Native.RECT bounds, Native.RECT visible) = ghost.GetDropBounds(mouse);
+        IntPtr monitor = Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST);
+        if (monitor == _monitor && card.Group.Open.Count > 0 && Native.GetRestoreCommand(card.Group.Open[0]) == Native.SW_RESTORE)
+            visible = Native.GetMonitorInfo(monitor).Work; // It opens maximized.
+
+        _dragged = null;
+        _ghost = null;
+        _landing = ghost; // It closes by itself, once the window is open.
+        foreach (Card other in _cards)
+            other.SetHovered(false);
+        ghost.Land(visible, () =>
+        {
+            _landing = null;
+            OpenDropped(card.Group, bounds, mouse);
+            RefreshWindows(); // Remove the card before showing it again, or its icon would flash back.
+            if (_cards.Contains(card))
+                card.SetDragged(false);
+            LivePreview.RepositionAll();
+        });
+    }
+
+    private void OpenDropped(WindowGroup group, Native.RECT bounds, Native.POINT mouse)
     {
         if (group.Open.Count == 0)
             return;
         IntPtr front = group.Open[0];
-        Native.RECT bounds = ghost.GetDropBounds(mouse);
 
         if (Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST) == _monitor)
         {
