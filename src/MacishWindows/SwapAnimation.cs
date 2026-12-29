@@ -96,6 +96,7 @@ internal sealed class SwapAnimation : Window
         HwndSource host = (HwndSource)PresentationSource.FromVisual(this);
         _hwnd = host.Handle;
         Native.MakeClear(host);
+        Native.MarkNotFullscreen(_hwnd);
         long style = Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE).ToInt64();
         style |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT;
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(style));

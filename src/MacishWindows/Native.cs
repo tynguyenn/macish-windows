@@ -273,6 +273,14 @@ internal static class Native
     }
 
     /// <summary>
+    /// Tells Windows that a window covering a whole monitor isn't a full-screen app. Otherwise it turns on
+    /// Do Not Disturb, and shows its bell on the taskbar.
+    /// </summary>
+    public static void MarkNotFullscreen(IntPtr hwnd) => SetProp(hwnd, "NonRudeHWND", new IntPtr(1));
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr hwnd, string name, IntPtr value);
+
+    /// <summary>
     /// Makes a WPF window see-through without AllowsTransparency, which would rule out live previews.
     /// </summary>
     public static void MakeClear(System.Windows.Interop.HwndSource window)
