@@ -77,6 +77,7 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevices(string device, uint index, ref DISPLAY_DEVICE found, uint flags);
 
     public const uint DWM_TNP_RECTDESTINATION = 0x1;
+    public const uint DWM_TNP_RECTSOURCE = 0x2;
     public const uint DWM_TNP_VISIBLE = 0x8;
 
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
@@ -114,6 +115,7 @@ internal static class Native
     public const uint SWP_ASYNCWINDOWPOS = 0x4000;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public static readonly IntPtr HWND_BOTTOM = new(1);
+    public static readonly IntPtr HWND_NOTOPMOST = new(-2);
 
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;

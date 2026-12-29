@@ -18,6 +18,7 @@ public partial class App : Application
     private WallpaperClickWatcher? _wallpaper;
     private ScreenshotWatcher? _screenshots;
     private ScreenshotShortcut? _shortcut;
+    private SoundWidget? _sound;
     private readonly Dictionary<IntPtr, SidebarWindow> _sidebars = new(); // One per monitor.
 
     protected override void OnStartup(StartupEventArgs e)
@@ -86,11 +87,18 @@ public partial class App : Application
             _sidebars[added].Show();
         }
         _settingsWindow?.UpdateMonitors();
+        _sound?.GoHome();
     }
 
     private void UpdateWatchers()
     {
         UpdateWallpaperWatcher();
+        if (_settings.SoundControl != _sound is not null)
+        {
+            _sound?.Close();
+            _sound = _settings.SoundControl ? new SoundWidget(_settings) : null;
+            _sound?.Show();
+        }
         if (_settings.ShowScreenshots != _screenshots is not null)
         {
             _screenshots?.Dispose();
@@ -157,6 +165,7 @@ public partial class App : Application
         _wallpaper?.Dispose();
         _screenshots?.Dispose();
         _shortcut?.Dispose();
+        _sound?.Close();
         _tray?.Dispose();
         base.OnExit(e);
     }

@@ -13,6 +13,10 @@ public enum SidebarSide { Left, Right, Bottom }
 public enum SidebarBackground { Clear, Frosted }
 public enum CardSize { Small, Medium, Large }
 public enum SlideSpeed { Off, Fast, Normal, Slow }
+public enum GlassLook { Glass, Frosted }
+
+/// <summary>Where the sound control is: the gap to the top right corner of a monitor, in pixels.</summary>
+public sealed record SoundPlace(string Monitor, int Right, int Top);
 
 /// <summary>The user's choices. Every change is saved right away and announced through PropertyChanged.</summary>
 public sealed class AppSettings : INotifyPropertyChanged
@@ -39,6 +43,9 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _showNames;
     private bool _iconGrowsOnHover;
     private double _iconScale = 1, _tilt = 1, _edgePadding = 12, _dropDistance = 80, _holdDistance = 1.25;
+    private bool _soundControl = true;
+    private GlassLook _soundLook = GlassLook.Glass;
+    private SoundPlace? _soundPlace;
     private bool _clickWallpaper = true;
     private bool _clickWallpaperAllMonitors;
     private SidebarBackground _background = SidebarBackground.Clear;
@@ -105,6 +112,25 @@ public sealed class AppSettings : INotifyPropertyChanged
     public SidebarBackground Background { get => _background; set => Set(ref _background, value); }
     public SlideSpeed SlideSpeed { get => _slideSpeed; set => Set(ref _slideSpeed, value); }
     public SlideSpeed SwapSpeed { get => _swapSpeed; set => Set(ref _swapSpeed, value); }
+
+    /// <summary>Whether the speaker and volume control is on the desktop.</summary>
+    public bool SoundControl { get => _soundControl; set => Set(ref _soundControl, value); }
+    public GlassLook SoundLook { get => _soundLook; set => Set(ref _soundLook, value); }
+
+    /// <summary>Null until it's been moved.</summary>
+    public SoundPlace? SoundPlace { get => _soundPlace; set => Set(ref _soundPlace, value); }
+
+    /// <summary>Which outputs the user chose to show or hide there. The others follow <see cref="SoundOutput.IsUsual"/>.</summary>
+    public Dictionary<string, bool> SoundOutputsShown { get; init; } = new();
+
+    public bool IsShown(SoundOutput output) => SoundOutputsShown.TryGetValue(output.Id, out bool shown) ? shown : output.IsUsual;
+
+    public void ShowOutput(SoundOutput output, bool shown)
+    {
+        SoundOutputsShown[output.Id] = shown;
+        Save();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SoundOutputsShown)));
+    }
 
     /// <summary>By <see cref="Native.GetMonitorId"/>. Monitors that aren't connected keep their settings.</summary>
     public Dictionary<string, MonitorSettings> Monitors { get; init; } = new();

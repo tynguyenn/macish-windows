@@ -22,7 +22,11 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         DataContext = settings;
         UpdateMonitors();
-        Activated += (_, _) => UpdatePlacement(); // Windows may have moved.
+        Activated += (_, _) =>
+        {
+            UpdatePlacement(); // Windows may have moved.
+            UpdateOutputs();
+        };
     }
 
     /// <summary>Redraws the map of monitors, after one was plugged in, removed or rearranged.</summary>
@@ -143,7 +147,22 @@ public partial class SettingsWindow : Window
             PageHost.Children[i].Visibility = i == Pages.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
         UpdateLayout();
         UpdatePlacement();
+        UpdateOutputs();
     }
+
+    private void UpdateOutputs()
+    {
+        if (Outputs is not null && Outputs.IsVisible)
+            Show(Outputs, SoundOutputs.FindAll().ConvertAll(output => new OutputChoice(_settings, output)));
+    }
+
+    private void OnResetSoundPlace(object sender, RoutedEventArgs e) => _settings.SoundPlace = null;
+}
+
+/// <summary>A sound output, and whether it's on the desktop control.</summary>
+public sealed record OutputChoice(AppSettings Settings, SoundOutput Output)
+{
+    public bool IsShown { get => Settings.IsShown(Output); set => Settings.ShowOutput(Output, value); }
 }
 
 /// <summary>Ties a row of radio buttons to one enum setting. The parameter is the button's value.</summary>
