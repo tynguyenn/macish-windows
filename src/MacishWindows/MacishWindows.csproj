@@ -11,6 +11,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- The name Windows shows, such as in Task Manager. -->
+    <AssemblyTitle>Macish Windows</AssemblyTitle>
     <!-- WPF reads DPI settings from the manifest; this warning is for WinForms apps. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>

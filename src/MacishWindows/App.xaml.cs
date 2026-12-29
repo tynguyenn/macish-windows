@@ -39,11 +39,11 @@ public partial class App : Application
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Settings...", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Quit macish-windows", null, (_, _) => Shutdown());
+        menu.Items.Add("Quit Macish Windows", null, (_, _) => Shutdown());
         _tray = new Forms.NotifyIcon
         {
             Icon = LoadIcon(Forms.SystemInformation.SmallIconSize),
-            Text = "macish-windows",
+            Text = "Macish Windows",
             ContextMenuStrip = menu,
             Visible = true,
         };
