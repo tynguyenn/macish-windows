@@ -33,6 +33,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _sidebarEnabled = true;
     private bool _alwaysVisible;
     private bool _oneGroupAtATime = true;
+    private bool _tiltCards = true;
     private bool _clickWallpaper = true;
     private bool _clickWallpaperAllMonitors;
     private SidebarBackground _background = SidebarBackground.Clear;
@@ -44,6 +45,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     public bool SidebarEnabled { get => _sidebarEnabled; set => Set(ref _sidebarEnabled, value); }
     public bool AlwaysVisible { get => _alwaysVisible; set => Set(ref _alwaysVisible, value); }
     public bool OneGroupAtATime { get => _oneGroupAtATime; set => Set(ref _oneGroupAtATime, value); }
+    public bool TiltCards { get => _tiltCards; set => Set(ref _tiltCards, value); }
     public bool ClickWallpaper { get => _clickWallpaper; set => Set(ref _clickWallpaper, value); }
     public bool ClickWallpaperAllMonitors { get => _clickWallpaperAllMonitors; set => Set(ref _clickWallpaperAllMonitors, value); }
     public SidebarBackground Background { get => _background; set => Set(ref _background, value); }

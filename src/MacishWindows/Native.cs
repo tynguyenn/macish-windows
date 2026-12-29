@@ -77,6 +77,7 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevices(string device, uint index, ref DISPLAY_DEVICE found, uint flags);
 
     public const uint DWM_TNP_RECTDESTINATION = 0x1;
+    public const uint DWM_TNP_RECTSOURCE = 0x2;
     public const uint DWM_TNP_VISIBLE = 0x8;
 
     public const int GWL_EXSTYLE = -20;
@@ -119,7 +120,7 @@ internal static class Native
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-    public const int DWMWCP_ROUND = 2;
+    public const int DWMWCP_DONOTROUND = 1, DWMWCP_ROUND = 2;
     public const int DWMSBT_NONE = 1;
     public const int DWMSBT_TRANSIENTWINDOW = 3; // acrylic
 
