@@ -11,24 +11,59 @@
                 <Canvas />
             </ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemContainerStyle>
-            <Style TargetType="ContentPresenter">
-                <Setter Property="Canvas.Left" Value="{Binding IconBounds.X}" />
-                <Setter Property="Canvas.Top" Value="{Binding IconBounds.Y}" />
-            </Style>
-        </ItemsControl.ItemContainerStyle>
         <ItemsControl.ItemTemplate>
             <DataTemplate>
-                <Image x:Name="AppIcon" Source="{Binding Icon}" Width="{Binding IconBounds.Width}" Height="{Binding IconBounds.Height}"
-                       RenderOptions.BitmapScalingMode="HighQuality">
-                    <Image.Effect>
-                        <DropShadowEffect BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.5" />
-                    </Image.Effect>
-                </Image>
+                <Canvas x:Name="Parts">
+                    <Image x:Name="AppIcon" Source="{Binding Icon}" Width="{Binding IconBounds.Width}" Height="{Binding IconBounds.Height}"
+                           Canvas.Left="{Binding IconBounds.X}" Canvas.Top="{Binding IconBounds.Y}"
+                           RenderOptions.BitmapScalingMode="HighQuality" RenderTransformOrigin="0.5,0.5">
+                        <Image.RenderTransform>
+                            <ScaleTransform />
+                        </Image.RenderTransform>
+                        <Image.Effect>
+                            <DropShadowEffect BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.5" />
+                        </Image.Effect>
+                    </Image>
+                    <TextBlock x:Name="AppNames" Text="{Binding Caption}" Visibility="Collapsed" Foreground="White" TextTrimming="CharacterEllipsis"
+                               Canvas.Left="{Binding CaptionPlace.X}" Canvas.Top="{Binding CaptionPlace.Y}" Width="{Binding CaptionPlace.Width}"
+                               FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="{Binding CaptionPlace.FontSize}" TextAlignment="{Binding CaptionPlace.Alignment}">
+                        <TextBlock.RenderTransform>
+                            <SkewTransform AngleY="{Binding CaptionPlace.Angle}" />
+                        </TextBlock.RenderTransform>
+                        <TextBlock.Effect>
+                            <DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.9" />
+                        </TextBlock.Effect>
+                    </TextBlock>
+                </Canvas>
                 <DataTemplate.Triggers>
-                    <DataTrigger Binding="{Binding IsDragged}" Value="True">
-                        <Setter TargetName="AppIcon" Property="Visibility" Value="Hidden" />
+                    <DataTrigger Binding="{Binding DataContext.ShowNames, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                        <Setter TargetName="AppNames" Property="Visibility" Value="Visible" />
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding IsDragged}" Value="True">
+                        <Setter TargetName="Parts" Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsHovered}" Value="True" />
+                            <Condition Binding="{Binding DataContext.IconGrowsOnHover, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                        </MultiDataTrigger.Conditions>
+                        <MultiDataTrigger.EnterActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="AppIcon" Storyboard.TargetProperty="RenderTransform.ScaleX" To="1.18" Duration="0:0:0.12" />
+                                    <DoubleAnimation Storyboard.TargetName="AppIcon" Storyboard.TargetProperty="RenderTransform.ScaleY" To="1.18" Duration="0:0:0.12" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </MultiDataTrigger.EnterActions>
+                        <MultiDataTrigger.ExitActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="AppIcon" Storyboard.TargetProperty="RenderTransform.ScaleX" To="1" Duration="0:0:0.12" />
+                                    <DoubleAnimation Storyboard.TargetName="AppIcon" Storyboard.TargetProperty="RenderTransform.ScaleY" To="1" Duration="0:0:0.12" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </MultiDataTrigger.ExitActions>
+                    </MultiDataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
         </ItemsControl.ItemTemplate>

@@ -10,7 +10,6 @@ namespace MacishWindows;
 /// </summary>
 internal sealed class DropAim
 {
-    private const double Near = 80;           // This close counts, when moving toward it.
     private const double Slack = 20;          // How much further away it lets go again, so it doesn't flicker.
     private const double Retreat = 60;        // Moving back this far means it's not for the sidebar after all.
     private const double DriftingSpeed = 100; // Pixels a second. Slower than this is as good as standing still.
@@ -20,6 +19,9 @@ internal sealed class DropAim
 
     private readonly Stopwatch _clock = new();
     private double _distance, _along, _speed, _speedAlong, _closest, _watched;
+
+    /// <summary>This close to the sidebar counts, when moving toward it.</summary>
+    public double Near { get; set; }
 
     /// <summary>Whether the window would go into the sidebar if it were let go now.</summary>
     public bool IsCaught { get; private set; }

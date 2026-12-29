@@ -9,13 +9,13 @@ Small tweaks that make Windows 11 feel more like a Mac.
 A Stage Manager style sidebar for each monitor, written in C# (WPF). It's an early version.
 
 - Shows live previews of the windows you aren't using. Click one to bring it into view, and the windows you were using go to the sidebar.
-- Previews lean toward the middle of the screen, like on a Mac. A setting makes them flat. Tilting needs Windows 11.
+- Previews lean toward the middle of the screen, like on a Mac. You can change how much, or make them flat. Tilting needs Windows 11.
 - Windows fly between the sidebar and the screen when you click a card. The speed is a setting.
 - Hides when a window covers it. Touch the screen edge to bring it back.
 - Groups windows on one card. Drag a card onto another to group them, or out into the screen to add it to the windows in use. Right-click a single window to do the same, or a group to split it. Drag an open window toward the sidebar to put it away. It shrinks once it's close enough to let go.
 - Click the wallpaper to put away that monitor's windows and sidebar. Click it again to bring them back. A setting makes it clear every monitor. If you use PeekDesktop, quit it first, or both will react.
 - Each monitor has its own side (left, right or bottom) and card size.
-- Settings for background, slide speed, starting with Windows and more. Click the tray icon to open them.
+- Settings for app icon size, app names, tilt, spacing, dragging distances, background, slide speed, starting with Windows and more. Click the tray icon to open them.
 
 To build and run it, install the [.NET 10 SDK](https://dotnet.microsoft.com/download), then:
 

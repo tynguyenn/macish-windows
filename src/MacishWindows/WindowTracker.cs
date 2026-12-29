@@ -358,7 +358,7 @@ internal sealed class WindowTracker
         if (process == Environment.ProcessId)
             return true; // Our settings window.
         // All Store apps share this process, so it says nothing about them.
-        if (Native.GetProcessPath(hwnd)?.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase) == true)
+        if (StoreApp.IsHost(Native.GetProcessPath(hwnd)))
             return false;
         return stage.Windows.Any(other =>
         {

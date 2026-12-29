@@ -15,7 +15,6 @@ internal sealed class DragGhost : Window
 {
     private const double GrowMilliseconds = 200;
     private const double SettleMilliseconds = 45; // How quickly it shifts when the mouse should hold another corner.
-    private const double CornerPadding = 120;     // From each edge to the mouse: 1.25 inches, clear of the close button.
     private const int AppearMilliseconds = 50;    // The card stays until the copy is surely on screen.
     private const double LandMilliseconds = 140;  // To its final place, if it wasn't there yet when dropped.
     private const int RestoreMilliseconds = 280;  // How long Windows' own animation takes, which stays hidden.
@@ -28,6 +27,7 @@ internal sealed class DragGhost : Window
     private readonly ImageSource? _icon;
     private readonly Native.SIZE _card;
     private readonly Func<Native.POINT, double, Point>? _findCorner;
+    private readonly double _cornerPadding; // From each edge to the mouse, at 100% scale.
     private readonly double _grabX, _grabY; // Where the mouse picked it up, from 0 to 1.
     private Vector? _hold;                  // From the full-sized copy's corner to the mouse.
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -53,13 +53,15 @@ internal sealed class DragGhost : Window
     /// It's given the mouse position and how far along the card the mouse was. Null for a window that is already
     /// being dragged, which starts at full size and stays where it was picked up.
     /// </param>
+    /// <param name="cornerPadding">How far in from that corner to hold it, in pixels at 100% scale.</param>
     public DragGhost(IntPtr source, ImageSource? icon, Native.SIZE card, Native.RECT held, Native.POINT mouse,
-        Func<Native.POINT, double, Point>? findCorner, Func<Native.POINT, bool> isOverSidebar, Func<Native.RECT, Quad> lean)
+        Func<Native.POINT, double, Point>? findCorner, Func<Native.POINT, bool> isOverSidebar, Func<Native.RECT, Quad> lean, double cornerPadding = 0)
     {
         _source = source;
         _card = card;
         _isOverSidebar = isOverSidebar;
         _lean = lean;
+        _cornerPadding = cornerPadding;
         _findCorner = findCorner;
         _growth = findCorner is null ? 1 : 0;
         _grabX = Math.Clamp((mouse.X - held.Left) / (double)Math.Max(held.Width, 1), 0, 1);
@@ -119,7 +121,7 @@ internal sealed class DragGhost : Window
         if (_findCorner is null)
             return new Vector(_grabX * width, _grabY * height);
         Point corner = _findCorner(mouse, _grabX);
-        double padding = CornerPadding * VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double padding = _cornerPadding * VisualTreeHelper.GetDpi(this).DpiScaleX;
         double paddingX = Math.Min(padding, width / 2.0), paddingY = Math.Min(padding, height / 2.0);
         double x = paddingX + corner.X * (width - 2 * paddingX);
         double y = paddingY + corner.Y * (height - 2 * paddingY);

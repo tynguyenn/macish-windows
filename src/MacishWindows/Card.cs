@@ -54,6 +54,10 @@ public sealed class Card : INotifyPropertyChanged
             Windows[Windows.Count - 1 - i].Slot = new CardSlot(i < previews ? i : -1, previews, i, Windows.Count);
         }
 
+        string names = string.Join(", ", Enumerable.Reverse(Windows).Select(item => item.AppName).Distinct());
+        for (int i = 0; i < Windows.Count; i++)
+            Windows[i].Caption = i == Windows.Count - 1 ? names : "";
+
         string title = string.Join(", ", Group.Open.Select(Native.GetTitle));
         if (title == Title)
             return;
