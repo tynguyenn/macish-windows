@@ -8,8 +8,6 @@
 
     <Window.Resources>
         <local:EnumMatchConverter x:Key="Match" />
-        <SolidColorBrush x:Key="Accent" Color="#0A84FF" />
-        <SolidColorBrush x:Key="Subtle" Color="#A0A0A0" />
 
         <Style x:Key="PageTitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="20" />
@@ -54,16 +52,6 @@
             </Style.Triggers>
         </Style>
 
-        <Style x:Key="FocusRing" TargetType="Control">
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate>
-                        <Border BorderBrush="#80FFFFFF" BorderThickness="2" CornerRadius="8" Margin="-3" />
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="Switch" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
@@ -105,31 +93,6 @@
             <Setter Property="Background" Value="#1E1E1E" />
             <Setter Property="CornerRadius" Value="8" />
             <Setter Property="Padding" Value="2" />
-        </Style>
-
-        <Style x:Key="PushButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#F2F2F2" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="16,0,0,0" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Face" CornerRadius="6" Padding="12,5" Background="#4A4A4A">
-                            <ContentPresenter HorizontalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Face" Property="Background" Value="#5A5A5A" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
 
         <Style TargetType="RadioButton">
@@ -442,34 +405,50 @@
                             <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding PlaceWindows}" AutomationProperties.Name="Place windows for me" />
                         </HeaderedContentControl>
                     </Border>
-                    <TextBlock Text="Open windows" FontSize="15" FontWeight="SemiBold" Margin="4,22,0,2" />
-                    <TextBlock Text="Put a window where you want it, then click Remember spot." Foreground="{StaticResource Subtle}" FontSize="12" Margin="4,0,0,10" />
-                    <Border Style="{StaticResource Group}">
-                        <ItemsControl x:Name="OpenWindows" Focusable="False">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <DockPanel MinHeight="52">
-                                        <Image DockPanel.Dock="Left" Source="{Binding Icon}" Width="26" Height="26" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality" />
-                                        <Button x:Name="Remember" DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Remember spot" Click="OnRememberSpot" />
-                                        <StackPanel VerticalAlignment="Center" Margin="0,7">
-                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding Monitor}" Foreground="{StaticResource Subtle}" FontSize="12" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding IsNew}" Value="False">
-                                            <Setter TargetName="Remember" Property="Content" Value="Saved" />
-                                            <Setter TargetName="Remember" Property="IsEnabled" Value="False" />
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                    <DockPanel Margin="4,22,0,10">
+                        <Button x:Name="AddApp" DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Add app" Click="OnAddApp" />
+                        <TextBlock Text="Your apps" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Border x:Name="AddPanel" Style="{StaticResource Group}" Visibility="Collapsed" Margin="0,0,0,12">
+                        <StackPanel Margin="0,14">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Cancel" Click="OnCancelAdd" />
+                                <TextBlock x:Name="AddQuestion" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ItemsControl x:Name="AppChoices" Focusable="False" Margin="0,10,0,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource PushButton}" Margin="0,0,8,8" Click="OnPickApp" AutomationProperties.Name="{Binding Name}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Image Source="{Binding Icon}" Width="20" Height="20" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" MaxWidth="180" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ItemsControl x:Name="MonitorChoices" Focusable="False" Margin="0,10,0,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource PushButton}" Margin="0,0,8,8" Click="OnPickMonitor" Content="{Binding Name}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </Border>
-                    <TextBlock Text="Saved spots" FontSize="15" FontWeight="SemiBold" Margin="4,22,0,10" />
                     <Border Style="{StaticResource Group}">
                         <Grid>
-                            <TextBlock x:Name="NoSpots" Text="Nothing saved yet." Foreground="{StaticResource Subtle}" Margin="0,16" />
+                            <TextBlock x:Name="NoSpots" Text="No apps yet. Click Add app to save a spot for one." Foreground="{StaticResource Subtle}" Margin="0,16" />
                             <ItemsControl x:Name="SavedSpots" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -481,12 +460,20 @@
                                                             CornerRadius="2" Background="{StaticResource Accent}" />
                                                 </Canvas>
                                             </Border>
-                                            <Button DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Remove" Click="OnForgetSpot" />
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource PushButton}" Margin="8,0,0,0" Content="Remove" Click="OnForgetSpot" />
+                                            <Button x:Name="Change" DockPanel.Dock="Right" Style="{StaticResource PushButton}" Content="Change" Click="OnChangeSpot"
+                                                    ToolTipService.ShowOnDisabled="True" />
                                             <StackPanel VerticalAlignment="Center" Margin="0,7">
                                                 <TextBlock Text="{Binding Spot.Name}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Monitor}" Foreground="{StaticResource Subtle}" FontSize="12" Margin="0,2,0,0" />
+                                                <TextBlock Text="{Binding MonitorName}" Foreground="{StaticResource Subtle}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                         </DockPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding CanChange}" Value="False">
+                                                <Setter TargetName="Change" Property="IsEnabled" Value="False" />
+                                                <Setter TargetName="Change" Property="ToolTip" Value="Open the app first." />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

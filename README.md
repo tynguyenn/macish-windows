@@ -27,7 +27,7 @@ Click the wallpaper to put away your windows and the sidebar. Click it again to 
 
 Drag a window to another monitor and it goes to the spot you saved for that app. Hold `Ctrl` while dropping it to skip that.
 
-To save a spot, put the window where you want it, then open Settings > Placement and click **Remember spot**. Each app can have one spot per monitor.
+To save a spot, open Settings > Placement and click **Add app**. Pick an open app and a monitor, put its window where you want it, and click **Save**. Each app can have one spot per monitor. Apps without a spot are left alone.
 
 ### Screenshots
 

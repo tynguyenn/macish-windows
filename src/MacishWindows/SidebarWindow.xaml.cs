@@ -175,6 +175,21 @@ public partial class SidebarWindow : Window
         RefreshWindows();
     }
 
+    /// <summary>Opens a window at a place on some monitor, even if it's waiting in this sidebar.</summary>
+    internal void TakeOut(IntPtr hwnd, IntPtr monitor)
+    {
+        _swap?.FinishNow();
+        _landing?.LandNow();
+        _tracker.TakeOut(hwnd, join: monitor == _monitor);
+    }
+
+    /// <summary>Puts a window in this sidebar, to come back at the given place.</summary>
+    internal void PutAway(IntPtr hwnd, Native.RECT bounds, bool maximized)
+    {
+        _tracker.SendToSidebar(hwnd, bounds, maximized);
+        RefreshWindows();
+    }
+
     internal bool IsDesktopShown => _tracker.IsDesktopShown;
 
     /// <summary>Clears this monitor, sidebar included, or puts everything back.</summary>

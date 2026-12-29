@@ -220,6 +220,33 @@ internal sealed class WindowTracker
         _tucked.ExceptWith(group.Windows);
     }
 
+    /// <summary>Lets go of one waiting window, so that it can be opened by itself.</summary>
+    /// <param name="join">Whether it opens here, next to the windows in use, or on another monitor.</param>
+    public void TakeOut(IntPtr hwnd, bool join)
+    {
+        WindowGroup? group = FindGroup(hwnd);
+        if (group is null || group == _stage)
+            return;
+        group.Windows.Remove(hwnd);
+        group.Open.Remove(hwnd);
+        Waiting.RemoveAll(other => other.Windows.Count == 0);
+        _tucked.Remove(hwnd);
+        if (!join)
+            return;
+        IsDesktopShown = false;
+        if (_stage is null)
+        {
+            _stage = new WindowGroup(hwnd);
+        }
+        else
+        {
+            _stage.Windows.Insert(0, hwnd);
+        }
+        _stage.Open.Insert(0, hwnd);
+        _showing.Add(hwnd);
+        _settledAt = Environment.TickCount64 + SettleMilliseconds;
+    }
+
     /// <summary>Takes one window out of its group and gives it its own card.</summary>
     /// <param name="bounds">Where the window should be when it comes back.</param>
     /// <param name="maximized">Whether it should come back maximized.</param>

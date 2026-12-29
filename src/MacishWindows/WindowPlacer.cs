@@ -23,32 +23,22 @@ internal sealed class WindowPlacer
     /// <summary>Where a window dropped on a monitor should go. Null to leave it alone.</summary>
     public static Native.RECT? FindPlace(AppSettings settings, IntPtr hwnd, IntPtr monitor)
     {
+        if (SpotEditor.Window == hwnd) // It's being shown where to go.
+            return null;
         if (!settings.PlaceWindows || Native.IsKeyDown(Native.VK_CONTROL) || !CanResize(hwnd) || GetApp(hwnd) is not string app)
             return null;
         return settings.FindSpot(app, Native.GetMonitorId(monitor))?.On(Native.GetMonitorInfo(monitor).Work);
     }
 
-    /// <summary>A window's current spot, or where it will open if it's minimized.</summary>
+    /// <summary>The spot a window is in now.</summary>
     public static AppSpot? Measure(IntPtr hwnd, string name)
     {
         if (GetApp(hwnd) is not string app)
             return null;
         IntPtr monitor = Native.GetHomeMonitor(hwnd);
-        Native.MONITORINFO info = Native.GetMonitorInfo(monitor);
-        Native.RECT work = info.Work;
-        Native.WINDOWPLACEMENT placement = Native.GetPlacement(hwnd);
-        Native.GetWindowRect(hwnd, out Native.RECT place);
-        if (placement.ShowCmd == Native.SW_SHOWMAXIMIZED || Native.GetRestoreCommand(hwnd) == Native.SW_RESTORE)
-        {
-            place = work;
-        }
-        else if (Native.IsIconic(hwnd))
-        {
-            // Measured from the corner of the work area, not of the screen.
-            place = placement.NormalPosition;
-            int dx = work.Left - info.Monitor.Left, dy = work.Top - info.Monitor.Top;
-            place = new Native.RECT { Left = place.Left + dx, Top = place.Top + dy, Right = place.Right + dx, Bottom = place.Bottom + dy };
-        }
+        Native.RECT work = Native.GetMonitorInfo(monitor).Work;
+        bool maximized = Native.GetPlacement(hwnd).ShowCmd == Native.SW_SHOWMAXIMIZED;
+        Native.RECT place = maximized ? work : GetNormalPlace(hwnd);
         if (work.Width <= 0 || work.Height <= 0)
             return null;
         return new AppSpot
@@ -63,12 +53,29 @@ internal sealed class WindowPlacer
         };
     }
 
+    /// <summary>Where a window is, or would be if it weren't minimized or maximized.</summary>
+    public static Native.RECT GetNormalPlace(IntPtr hwnd)
+    {
+        Native.WINDOWPLACEMENT placement = Native.GetPlacement(hwnd);
+        if (!Native.IsIconic(hwnd) && placement.ShowCmd != Native.SW_SHOWMAXIMIZED)
+        {
+            Native.GetWindowRect(hwnd, out Native.RECT now);
+            return now;
+        }
+        // Measured from the corner of the work area, not of the screen.
+        Native.MONITORINFO info = Native.GetMonitorInfo(Native.GetHomeMonitor(hwnd));
+        int dx = info.Work.Left - info.Monitor.Left, dy = info.Work.Top - info.Monitor.Top;
+        Native.RECT place = placement.NormalPosition;
+        return new Native.RECT { Left = place.Left + dx, Top = place.Top + dy, Right = place.Right + dx, Bottom = place.Bottom + dy };
+    }
+
     public static bool CanResize(IntPtr hwnd) =>
         (Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE).ToInt64() & Native.WS_THICKFRAME) != 0;
 
     private static double Share(int part, int whole) => Math.Round((double)part / whole, 5);
 
-    private static string? GetApp(IntPtr hwnd)
+    /// <summary>What saved spots know the window's app by.</summary>
+    public static string? GetApp(IntPtr hwnd)
     {
         string? path = Native.GetProcessPath(hwnd);
         return StoreApp.IsHost(path) ? StoreApp.GetAppId(hwnd) : Path.GetFileName(path);
