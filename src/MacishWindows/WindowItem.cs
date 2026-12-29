@@ -51,6 +51,8 @@ public sealed class WindowItem : INotifyPropertyChanged
         try
         {
             string? path = Native.GetProcessPath(handle);
+            if (StoreApp.IsHost(path) && StoreApp.Find(handle).Icon is ImageSource own)
+                return own;
             // The largest size, scaled down when drawn, so it stays sharp.
             using var icon = path is null ? null : System.Drawing.Icon.ExtractIcon(path, 0, 256);
             if (icon is null)
