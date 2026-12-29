@@ -33,7 +33,9 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _sidebarEnabled = true;
     private bool _alwaysVisible;
     private bool _oneGroupAtATime = true;
-    private bool _tiltCards = true;
+    private bool _showNames;
+    private bool _iconGrowsOnHover;
+    private double _iconScale = 1, _tilt = 1, _edgePadding = 12, _dropDistance = 80, _holdDistance = 1.25;
     private bool _clickWallpaper = true;
     private bool _clickWallpaperAllMonitors;
     private SidebarBackground _background = SidebarBackground.Clear;
@@ -45,7 +47,28 @@ public sealed class AppSettings : INotifyPropertyChanged
     public bool SidebarEnabled { get => _sidebarEnabled; set => Set(ref _sidebarEnabled, value); }
     public bool AlwaysVisible { get => _alwaysVisible; set => Set(ref _alwaysVisible, value); }
     public bool OneGroupAtATime { get => _oneGroupAtATime; set => Set(ref _oneGroupAtATime, value); }
-    public bool TiltCards { get => _tiltCards; set => Set(ref _tiltCards, value); }
+
+    /// <summary>Whether cards show the names of their apps.</summary>
+    public bool ShowNames { get => _showNames; set => Set(ref _showNames, value); }
+    public bool IconGrowsOnHover { get => _iconGrowsOnHover; set => Set(ref _iconGrowsOnHover, value); }
+
+    // The sliders in Settings have the same limits.
+
+    /// <summary>1 is the normal size, on top of the size of the cards.</summary>
+    public double IconScale { get => _iconScale; set => Set(ref _iconScale, Limit(value, 0.5, 2)); }
+
+    /// <summary>How far cards lean: 0 is flat, and 1 is normal.</summary>
+    public double Tilt { get => _tilt; set => Set(ref _tilt, Limit(value, 0, 2)); }
+
+    /// <summary>Between the cards and the edge of the screen, in pixels at the normal card size.</summary>
+    public double EdgePadding { get => _edgePadding; set => Set(ref _edgePadding, Limit(value, 0, 60)); }
+
+    /// <summary>How close to the sidebar a dragged window goes into it, in pixels.</summary>
+    public double DropDistance { get => _dropDistance; set => Set(ref _dropDistance, Limit(value, 0, 250)); }
+
+    /// <summary>From the mouse to the corner of a window dragged out of the sidebar, in inches.</summary>
+    public double HoldDistance { get => _holdDistance; set => Set(ref _holdDistance, Limit(value, 0.25, 3)); }
+
     public bool ClickWallpaper { get => _clickWallpaper; set => Set(ref _clickWallpaper, value); }
     public bool ClickWallpaperAllMonitors { get => _clickWallpaperAllMonitors; set => Set(ref _clickWallpaperAllMonitors, value); }
     public SidebarBackground Background { get => _background; set => Set(ref _background, value); }
@@ -58,6 +81,12 @@ public sealed class AppSettings : INotifyPropertyChanged
     // From before each monitor had its own settings. New monitors start with these.
     [JsonPropertyName("Side")] public SidebarSide DefaultSide { get; init; } = SidebarSide.Left;
     [JsonPropertyName("CardSize")] public CardSize DefaultCardSize { get; init; } = CardSize.Medium;
+
+    // From when tilting could only be turned on or off.
+    [JsonInclude, JsonPropertyName("TiltCards"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal bool? OldTiltCards { get; set; }
+
+    private static double Limit(double value, double least, double most) => Math.Round(Math.Clamp(value, least, most), 2);
 
     public MonitorSettings ForMonitor(string id)
     {
@@ -105,6 +134,9 @@ public sealed class AppSettings : INotifyPropertyChanged
         }
         foreach (MonitorSettings monitor in settings.Monitors.Values)
             monitor.PropertyChanged += (_, _) => settings.Save();
+        if (settings.OldTiltCards == false)
+            settings.Tilt = 0;
+        settings.OldTiltCards = null;
         settings._loaded = true;
         return settings;
     }

@@ -17,11 +17,12 @@ namespace MacishWindows;
 /// </summary>
 public partial class SidebarWindow : Window
 {
-    private const double SideDepth = 198, BottomDepth = 134; // How far it reaches into the screen.
+    private const double SideDepth = 186, BottomDepth = 122; // How far it reaches into the screen, without the padding at the edge.
+    private const double NameHeight = 18;
     private const int LingerMilliseconds = 900;   // Time to get back after the mouse slips off.
     private const int PreviewMilliseconds = 2500; // Shows the result of a settings change.
     private const double PreviewWidth = 168, PreviewHeight = 104;
-    private const double Leaning = 0.16;          // How far previews shrink toward the middle of the screen, from 0 to 1.
+    private const double Leaning = 0.16;          // How far previews normally shrink toward the middle of the screen, from 0 to 1.
     private static readonly TimeSpan MouseInterval = TimeSpan.FromMilliseconds(60), DragInterval = TimeSpan.FromMilliseconds(15);
     private const int DragThreshold = 8;          // Pixels to move before a click becomes a drag.
     private const double CardHeight = 132, CardWidth = 196; // One card with its padding, in a column and in a row.
@@ -71,7 +72,7 @@ public partial class SidebarWindow : Window
         Cards.ItemsSource = _cards;
         _settings.PropertyChanged += OnSettingsChanged;
         _mine.PropertyChanged += OnSettingsChanged;
-        _icons = new IconLayer(_items);
+        _icons = new IconLayer(_items) { DataContext = settings };
         ContentRendered += (_, _) =>
         {
             _icons.Owner = this; // Keeps the icons above the sidebar.
@@ -88,7 +89,22 @@ public partial class SidebarWindow : Window
     /// <summary>Whether the cards are in a row along the bottom, rather than a column at the side.</summary>
     private bool AlongBottom => _mine.Side == SidebarSide.Bottom;
 
-    private double Depth => AlongBottom ? BottomDepth : SideDepth;
+    private double Depth => (AlongBottom ? BottomDepth + NameSpace : SideDepth) + _settings.EdgePadding;
+
+    /// <summary>Room for names under a row of cards. In a column, they fit between the cards.</summary>
+    private double NameSpace => AlongBottom && _settings.ShowNames ? NameHeight / CardScale : 0;
+
+    public static readonly DependencyProperty CardPaddingProperty = DependencyProperty.Register(
+        nameof(CardPadding), typeof(Thickness), typeof(SidebarWindow));
+
+    /// <summary>The space around the previews on each card.</summary>
+    public Thickness CardPadding
+    {
+        get => (Thickness)GetValue(CardPaddingProperty);
+        set => SetValue(CardPaddingProperty, value);
+    }
+
+    internal AppSettings Settings => _settings;
 
     private double CardLength => AlongBottom ? CardWidth : CardHeight;
 
@@ -207,6 +223,13 @@ public partial class SidebarWindow : Window
     {
         Native.MONITORINFO info = Native.GetMonitorInfo(_monitor);
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double edge = _settings.EdgePadding;
+        CardPadding = _mine.Side switch
+        {
+            SidebarSide.Left => new Thickness(edge, 14, 18, 14),
+            SidebarSide.Right => new Thickness(18, 14, edge, 14),
+            _ => new Thickness(14, 18, 14, edge + NameSpace),
+        };
         int depth = (int)Math.Round(Depth * CardScale * scale);
         Native.RECT strip = info.Work;
         Native.RECT screen = info.Monitor;
@@ -388,6 +411,7 @@ public partial class SidebarWindow : Window
             _ => (_strip.Top - mouse.Y, mouse.X),
         };
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        _aim.Near = _settings.DropDistance;
         _aim.Update(distance / dpi, along / dpi);
         return _aim.IsCaught;
     }
@@ -526,7 +550,7 @@ public partial class SidebarWindow : Window
     private Quad Lean(Native.RECT rect)
     {
         var middle = new Point((_box.Left + _box.Right) / 2.0, (_box.Top + _box.Bottom) / 2.0);
-        return Quad.Lean(rect, _mine.Side, middle, _settings.TiltCards && LiveCanvas.CanTilt ? Leaning : 0);
+        return Quad.Lean(rect, _mine.Side, middle, LiveCanvas.CanTilt ? Leaning * _settings.Tilt : 0);
     }
 
     /// <summary>The same, for a place in this window.</summary>
@@ -609,7 +633,8 @@ public partial class SidebarWindow : Window
         {
             Native.RECT card = ToScreen(front.PreviewBounds);
             var size = new Native.SIZE { Width = card.Width, Height = card.Height };
-            _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, FindCorner, IsOverStrip, Lean);
+            _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, FindCorner, IsOverStrip, Lean,
+                cornerPadding: _settings.HoldDistance * 96);
             Card lifted = _dragged;
             DragGhost ghost = _ghost;
             ghost.Shown += () =>

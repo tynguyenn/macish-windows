@@ -44,7 +44,7 @@
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <!-- Transparent rather than empty, so the whole card is clickable. -->
-                                        <Border x:Name="Frame" Background="Transparent" Padding="12,14,18,14">
+                                        <Border x:Name="Frame" Background="Transparent" Padding="{Binding CardPadding, RelativeSource={RelativeSource AncestorType=Window}}">
                                             <ItemsControl x:Name="Previews" ItemsSource="{Binding Windows}" Focusable="False" Height="104">
                                                 <ItemsControl.ItemsPanel>
                                                     <ItemsPanelTemplate>
@@ -91,11 +91,7 @@
                                             </ItemsControl>
                                         </Border>
                                         <ControlTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Right">
-                                                <Setter TargetName="Frame" Property="Padding" Value="18,14,12,14" />
-                                            </DataTrigger>
                                             <DataTrigger Binding="{Binding DataContext.Side, RelativeSource={RelativeSource AncestorType=Window}}" Value="Bottom">
-                                                <Setter TargetName="Frame" Property="Padding" Value="14,18,14,12" />
                                                 <Setter TargetName="Previews" Property="Width" Value="168" />
                                             </DataTrigger>
                                         </ControlTemplate.Triggers>

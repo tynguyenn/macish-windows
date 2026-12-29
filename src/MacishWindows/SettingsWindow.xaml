@@ -255,7 +255,9 @@
                 <ListBox x:Name="Pages" SelectedIndex="0" SelectionChanged="OnPageChanged" Background="Transparent" BorderThickness="0"
                          AutomationProperties.Name="Categories">
                     <ListBoxItem Uid="&#xE737;" Tag="#0A84FF">Sidebar</ListBoxItem>
+                    <ListBoxItem Uid="&#xE790;" Tag="#FF9F0A">Look</ListBoxItem>
                     <ListBoxItem Uid="&#xE8A9;" Tag="#30B357">Groups</ListBoxItem>
+                    <ListBoxItem Uid="&#xE7C2;" Tag="#FF375F">Dragging</ListBoxItem>
                     <ListBoxItem Uid="&#xE916;" Tag="#BF5AF2">Animation</ListBoxItem>
                     <ListBoxItem Uid="&#xE713;" Tag="#8E8E93">General</ListBoxItem>
                 </ListBox>
@@ -274,19 +276,6 @@
                             <Border Style="{StaticResource Divider}" />
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Always visible" Tag="When off, it hides behind windows until you touch the screen edge.">
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding AlwaysVisible}" AutomationProperties.Name="Always visible" />
-                            </HeaderedContentControl>
-                            <Border Style="{StaticResource Divider}" />
-                            <HeaderedContentControl Style="{StaticResource Row}" Header="Background" Tag="Clear shows whatever is behind the sidebar.">
-                                <Border Style="{StaticResource Segments}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton GroupName="Background" IsChecked="{Binding Background, Converter={StaticResource Match}, ConverterParameter=Clear}">Clear</RadioButton>
-                                        <RadioButton GroupName="Background" IsChecked="{Binding Background, Converter={StaticResource Match}, ConverterParameter=Frosted}">Frosted</RadioButton>
-                                    </StackPanel>
-                                </Border>
-                            </HeaderedContentControl>
-                            <Border Style="{StaticResource Divider}" />
-                            <HeaderedContentControl Style="{StaticResource Row}" Header="Tilt windows" Tag="Previews lean toward the middle of the screen.">
-                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding TiltCards}" AutomationProperties.Name="Tilt windows" />
                             </HeaderedContentControl>
                         </StackPanel>
                     </Border>
@@ -329,6 +318,54 @@
                 </StackPanel>
 
                 <StackPanel Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Look" />
+                    <Border Style="{StaticResource Group}">
+                        <StackPanel>
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Background" Tag="Clear shows whatever is behind the sidebar.">
+                                <Border Style="{StaticResource Segments}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton GroupName="Background" IsChecked="{Binding Background, Converter={StaticResource Match}, ConverterParameter=Clear}">Clear</RadioButton>
+                                        <RadioButton GroupName="Background" IsChecked="{Binding Background, Converter={StaticResource Match}, ConverterParameter=Frosted}">Frosted</RadioButton>
+                                    </StackPanel>
+                                </Border>
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="App icon size" Tag="On top of the card size you set for each monitor.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Style="{StaticResource SizeSlider}" Value="{Binding IconScale}" AutomationProperties.Name="App icon size"
+                                            Minimum="0.5" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True" SmallChange="0.05" LargeChange="0.05" />
+                                    <TextBlock Text="{Binding IconScale, StringFormat=P0}" Width="50" TextAlignment="Right" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Tilt" Tag="How far windows lean toward the middle of the screen. 0% is flat.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Style="{StaticResource SizeSlider}" Value="{Binding Tilt}" AutomationProperties.Name="Tilt"
+                                            Minimum="0" Maximum="2" TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="0.1" />
+                                    <TextBlock Text="{Binding Tilt, StringFormat=P0}" Width="50" TextAlignment="Right" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Edge padding" Tag="The gap between the cards and the edge of the screen. Grows with the card size.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Style="{StaticResource SizeSlider}" Value="{Binding EdgePadding}" AutomationProperties.Name="Edge padding"
+                                            Minimum="0" Maximum="60" TickFrequency="2" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="2" />
+                                    <TextBlock Text="{Binding EdgePadding, StringFormat={}{0:0} px}" Width="50" TextAlignment="Right" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Show app names" Tag="Under each window in the sidebar.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ShowNames}" AutomationProperties.Name="Show app names" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Enlarge icons too" Tag="When you point at a card, its icon grows along with the window.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IconGrowsOnHover}" AutomationProperties.Name="Enlarge icons too" />
+                            </HeaderedContentControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="Groups" />
                     <Border Style="{StaticResource Group}">
                         <StackPanel>
@@ -345,6 +382,29 @@
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Open a group" Tag="Click its card. The windows you were using go to the sidebar." />
                             <Border Style="{StaticResource Divider}" />
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Split a group" Tag="Right-click its card. Groups also reset when Macish Windows restarts." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Dragging" />
+                    <Border Style="{StaticResource Group}">
+                        <StackPanel>
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Drop distance" Tag="How close to the sidebar your cursor gets before a window shrinks to go in.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Style="{StaticResource SizeSlider}" Value="{Binding DropDistance}" AutomationProperties.Name="Drop distance"
+                                            Minimum="0" Maximum="250" TickFrequency="10" IsSnapToTickEnabled="True" SmallChange="10" LargeChange="10" />
+                                    <TextBlock Text="{Binding DropDistance, StringFormat={}{0:0} px}" Width="50" TextAlignment="Right" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Hold distance" Tag="How far your cursor is from the corner of a window you drag out.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Style="{StaticResource SizeSlider}" Value="{Binding HoldDistance}" AutomationProperties.Name="Hold distance"
+                                            Minimum="0.25" Maximum="3" TickFrequency="0.25" IsSnapToTickEnabled="True" SmallChange="0.25" LargeChange="0.25" />
+                                    <TextBlock Text="{Binding HoldDistance, StringFormat={}{0:0.00} in}" Width="50" TextAlignment="Right" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </HeaderedContentControl>
                         </StackPanel>
                     </Border>
                 </StackPanel>
