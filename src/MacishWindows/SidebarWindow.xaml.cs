@@ -543,7 +543,7 @@ public partial class SidebarWindow : Window
         {
             Native.RECT card = ToScreen(front.PreviewBounds);
             var size = new Native.SIZE { Width = card.Width, Height = card.Height };
-            _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, startsFullSize: false, IsOverStrip);
+            _ghost = new DragGhost(front.Handle, front.Icon, size, card, _dragStart, FindCorner, IsOverStrip);
             _ghost.Show();
             _dragged.SetHovered(false);
             _dragged.SetDragged(true);
@@ -553,6 +553,26 @@ public partial class SidebarWindow : Window
         Card? target = CardAt(mouse);
         foreach (Card card in _cards)
             card.SetHovered(card == target && card != _dragged);
+    }
+
+    /// <summary>
+    /// Holds a window by the corner nearest the sidebar it came from, so that it opens toward the
+    /// middle of the screen. On another monitor, that's the corner nearest this one.
+    /// </summary>
+    private Point FindCorner(Native.POINT mouse, double grabX)
+    {
+        IntPtr monitor = Native.MonitorFromPoint(mouse, Native.MONITOR_DEFAULTTONEAREST);
+        if (monitor != _monitor)
+        {
+            Native.RECT here = Native.GetMonitorInfo(_monitor).Monitor, there = Native.GetMonitorInfo(monitor).Monitor;
+            return new Point(there.Left + there.Right > here.Left + here.Right ? 0 : 1, 0);
+        }
+        return _mine.Side switch
+        {
+            SidebarSide.Left => new Point(0, 0),
+            SidebarSide.Right => new Point(1, 0),
+            _ => new Point(grabX, 1),
+        };
     }
 
     private void FinishDrag(Native.POINT mouse)
@@ -653,7 +673,7 @@ public partial class SidebarWindow : Window
         double fit = Math.Min(PreviewWidth / held.Width, PreviewHeight / held.Height) * CardScale * dpi;
         var size = new Native.SIZE { Width = (int)Math.Round(held.Width * fit), Height = (int)Math.Round(held.Height * fit) };
 
-        _incoming = new DragGhost(hwnd, null, size, held, mouse, startsFullSize: true, IsOverStrip);
+        _incoming = new DragGhost(hwnd, null, size, held, mouse, findCorner: null, IsOverStrip);
         _incoming.Shown += () => _veil ??= WindowVeil.TryCreate(hwnd);
         _incoming.FullSize += () => EndIncoming(); // Pulled away again, so the real window takes over.
         _incoming.Show();

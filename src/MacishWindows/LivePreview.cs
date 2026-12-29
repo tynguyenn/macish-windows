@@ -25,6 +25,10 @@ public sealed class LivePreview : FrameworkElement
         nameof(Edge), typeof(SidebarSide), typeof(LivePreview),
         new PropertyMetadata(SidebarSide.Left, (d, _) => ((LivePreview)d).Reposition()));
 
+    public static readonly DependencyProperty ZoomProperty = DependencyProperty.Register(
+        nameof(Zoom), typeof(double), typeof(LivePreview),
+        new PropertyMetadata(1.0, (d, _) => ((LivePreview)d).Reposition()));
+
     private static readonly List<LivePreview> Active = new();
 
     private IntPtr _thumbnail;
@@ -49,6 +53,13 @@ public sealed class LivePreview : FrameworkElement
     {
         get => (SidebarSide)GetValue(EdgeProperty);
         set => SetValue(EdgeProperty, value);
+    }
+
+    /// <summary>Grows the preview, but not its icon, away from the screen edge.</summary>
+    public double Zoom
+    {
+        get => (double)GetValue(ZoomProperty);
+        set => SetValue(ZoomProperty, value);
     }
 
     /// <summary>Picks up source windows that were resized.</summary>
@@ -88,6 +99,11 @@ public sealed class LivePreview : FrameworkElement
         var toPixels = host.CompositionTarget.TransformToDevice;
         Rect area = TransformToAncestor(host.RootVisual).TransformBounds(new Rect(RenderSize));
         double cardScale = area.Height / ActualHeight;
+        var zoom = Matrix.Identity;
+        zoom.ScaleAt(Zoom, Zoom,
+            Edge switch { SidebarSide.Left => area.Left, SidebarSide.Right => area.Right, _ => area.X + area.Width / 2 },
+            Edge == SidebarSide.Bottom ? area.Bottom : area.Y + area.Height / 2);
+        area.Transform(zoom);
         area.Transform(toPixels);
 
         // Minimized windows still have a picture: how they looked before.
