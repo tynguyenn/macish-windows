@@ -17,6 +17,7 @@ public partial class App : Application
     private WindowDragWatcher? _drags;
     private WallpaperClickWatcher? _wallpaper;
     private ScreenshotWatcher? _screenshots;
+    private ScreenshotShortcut? _shortcut;
     private readonly Dictionary<IntPtr, SidebarWindow> _sidebars = new(); // One per monitor.
 
     protected override void OnStartup(StartupEventArgs e)
@@ -90,10 +91,16 @@ public partial class App : Application
     private void UpdateWatchers()
     {
         UpdateWallpaperWatcher();
-        if (_settings.ShowScreenshots == _screenshots is not null)
-            return;
-        _screenshots?.Dispose();
-        _screenshots = _settings.ShowScreenshots ? new ScreenshotWatcher() : null;
+        if (_settings.ShowScreenshots != _screenshots is not null)
+        {
+            _screenshots?.Dispose();
+            _screenshots = _settings.ShowScreenshots ? new ScreenshotWatcher() : null;
+        }
+        if (_settings.ScreenshotShortcut != _shortcut is not null)
+        {
+            _shortcut?.Dispose();
+            _shortcut = _settings.ScreenshotShortcut ? new ScreenshotShortcut() : null;
+        }
     }
 
     /// <summary>Only watches the mouse while the setting is on.</summary>
@@ -132,6 +139,7 @@ public partial class App : Application
         _drags?.Dispose();
         _wallpaper?.Dispose();
         _screenshots?.Dispose();
+        _shortcut?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
     }

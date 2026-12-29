@@ -539,6 +539,10 @@
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ClickWallpaperAllMonitors}" AutomationProperties.Name="Show the desktop on all monitors" />
                             </HeaderedContentControl>
                             <Border Style="{StaticResource Divider}" />
+                            <HeaderedContentControl Style="{StaticResource Row}" Header="Take screenshots with Alt+Shift+4" Tag="Opens the Windows Snipping Tool.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ScreenshotShortcut}" AutomationProperties.Name="Take screenshots with Alt+Shift+4" />
+                            </HeaderedContentControl>
+                            <Border Style="{StaticResource Divider}" />
                             <HeaderedContentControl Style="{StaticResource Row}" Header="Show new screenshots in the corner" Tag="Drag one into an app and it won't stay in your Screenshots folder. Click to open it.">
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ShowScreenshots}" AutomationProperties.Name="Show new screenshots in the corner" />
                             </HeaderedContentControl>

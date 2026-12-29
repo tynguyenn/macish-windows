@@ -35,6 +35,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _oneGroupAtATime = true;
     private bool _placeWindows = true;
     private bool _showScreenshots = true;
+    private bool _screenshotShortcut = true;
     private bool _showNames;
     private bool _iconGrowsOnHover;
     private double _iconScale = 1, _tilt = 1, _edgePadding = 12, _dropDistance = 80, _holdDistance = 1.25;
@@ -71,6 +72,9 @@ public sealed class AppSettings : INotifyPropertyChanged
         Spots.Remove(spot);
         Save();
     }
+
+    /// <summary>Whether Alt+Shift+4 takes one.</summary>
+    public bool ScreenshotShortcut { get => _screenshotShortcut; set => Set(ref _screenshotShortcut, value); }
 
     /// <summary>Whether new screenshots appear in the corner, to drag into an app.</summary>
     public bool ShowScreenshots { get => _showScreenshots; set => Set(ref _showScreenshots, value); }
