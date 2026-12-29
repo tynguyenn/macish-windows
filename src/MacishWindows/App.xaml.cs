@@ -19,7 +19,8 @@ public partial class App : Application
     private ScreenshotWatcher? _screenshots;
     private ScreenshotShortcut? _shortcut;
     private SoundWidget? _sound;
-    private bool _closedSound; // By the mouse button that was just pressed.
+    private ShelfWindow? _shelf;
+    private bool _closedGlass; // By the mouse button that was just pressed.
     private readonly Dictionary<IntPtr, SidebarWindow> _sidebars = new(); // One per monitor.
 
     protected override void OnStartup(StartupEventArgs e)
@@ -68,6 +69,8 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(ChooseSoundHome); // It needs a home to open from.
         };
         UpdateWatchers();
+        foreach (Shelf shelf in _settings.Shelves)
+            shelf.FindItems(); // Loads the icons, so they're ready when it opens.
     }
 
     private static System.Drawing.Icon LoadIcon(System.Drawing.Size size)
@@ -120,7 +123,7 @@ public partial class App : Application
     /// <summary>Only watches the mouse while a setting needs it.</summary>
     private void UpdateWallpaperWatcher()
     {
-        bool needed = _settings.ClickWallpaper || (_settings.SoundControl && _settings.OpensSoundFromHome);
+        bool needed = _settings.ClickWallpaper || (_settings.SoundControl && _settings.OpensSoundFromHome) || _settings.Shelves.Count > 0;
         if (needed == _wallpaper is not null)
             return;
         _wallpaper?.Dispose();
@@ -132,14 +135,20 @@ public partial class App : Application
         _wallpaper.Clicked += OnWallpaperClicked;
     }
 
-    private void OnPressed(Native.POINT point) => _closedSound = _sound is not null && _sound.CloseFrom(point);
+    private void OnPressed(Native.POINT point)
+    {
+        bool sound = _sound is not null && _sound.CloseFrom(point), shelf = _shelf is not null && _shelf.CloseFrom(point);
+        _closedGlass = sound || shelf;
+    }
 
     private void OnWallpaperClicked(Native.POINT point)
     {
-        if (_closedSound)
+        if (_closedGlass)
             return; // That's all this click was for.
         if (_sound is not null && _sound.IsHome(point))
             _sound.Open();
+        else if (_settings.Shelves.Find(shelf => shelf.Home.Find() is Native.RECT home && home.Contains(point)) is Shelf shelf)
+            OpenShelf(shelf);
         else if (_settings.ClickWallpaper
             && _sidebars.TryGetValue(Native.MonitorFromPoint(point, Native.MONITOR_DEFAULTTONEAREST), out SidebarWindow? sidebar))
             ToggleDesktop(sidebar);
@@ -148,11 +157,11 @@ public partial class App : Application
     /// <summary>Lets the user pick the part of the wallpaper that opens the sound control.</summary>
     internal void ChooseSoundHome()
     {
-        var picker = new HomePicker();
+        var picker = new HomePicker("the sound control");
         picker.Picked += box =>
         {
             _settings.SoundOpenPlace = null;
-            _settings.SoundHome = SoundHome.From(box);
+            _settings.SoundHome = WallpaperHome.From(box);
             _settings.SoundHidden = true;
             _sound?.Open(); // To show where it will be.
         };
@@ -163,6 +172,33 @@ public partial class App : Application
         };
         picker.Show();
         picker.Activate();
+    }
+
+    /// <summary>Lets the user pick the part of the wallpaper that opens a folder of apps.</summary>
+    internal void ChooseShelfHome(string folder)
+    {
+        var picker = new HomePicker(Shelf.NameOf(folder));
+        picker.Picked += box =>
+        {
+            _settings.PutShelf(folder, WallpaperHome.From(box));
+            OpenShelf(_settings.Shelves.Find(shelf => shelf.Folder == folder)!); // To show where it will be.
+        };
+        picker.Show();
+        picker.Activate();
+    }
+
+    private void OpenShelf(Shelf shelf)
+    {
+        if (shelf.Home.Find() is not Native.RECT home)
+            return;
+        _shelf?.Close();
+        var opened = _shelf = new ShelfWindow(_settings, shelf, home);
+        opened.Closed += (_, _) =>
+        {
+            if (_shelf == opened)
+                _shelf = null;
+        };
+        opened.Show();
     }
 
     /// <summary>Opens a window at a place on screen, taking it out of its sidebar if it's in one.</summary>
@@ -203,6 +239,7 @@ public partial class App : Application
         _screenshots?.Dispose();
         _shortcut?.Dispose();
         _sound?.Close();
+        _shelf?.Close();
         _tray?.Dispose();
         base.OnExit(e);
     }

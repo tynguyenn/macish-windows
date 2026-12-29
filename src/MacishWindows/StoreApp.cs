@@ -1,7 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace MacishWindows;
 
@@ -12,7 +11,6 @@ namespace MacishWindows;
 internal static class StoreApp
 {
     private const string Host = "ApplicationFrameHost.exe";
-    private const int IconSize = 256;
 
     public static bool IsHost(string? path) => path?.EndsWith(Host, StringComparison.OrdinalIgnoreCase) == true;
 
@@ -27,7 +25,7 @@ internal static class StoreApp
             if (SHCreateItemFromParsingName(@"shell:AppsFolder\" + id, IntPtr.Zero, ref wanted, out object item) != 0)
                 return default;
             string? name = ((IShellItem)item).GetDisplayName(0, out string found) == 0 ? found : null;
-            return (name, LoadIcon((IShellItemImageFactory)item));
+            return (name, ShellIcon.Load(item));
         }
         catch (Exception e) when (e is COMException or InvalidCastException)
         {
@@ -49,30 +47,6 @@ internal static class StoreApp
         return id;
     }
 
-    private static ImageSource? LoadIcon(IShellItemImageFactory item)
-    {
-        const int iconOnly = 4;
-        if (item.GetImage(new Native.SIZE { Width = IconSize, Height = IconSize }, iconOnly, out IntPtr bitmap) != 0)
-            return null;
-        IntPtr screen = GetDC(IntPtr.Zero);
-        try
-        {
-            // Read the pixels ourselves, because WPF's own conversion loses the see-through parts.
-            var header = new BitmapHeader { Size = Marshal.SizeOf<BitmapHeader>(), Width = IconSize, Height = -IconSize, Planes = 1, BitCount = 32 };
-            var pixels = new byte[IconSize * IconSize * 4];
-            if (GetDIBits(screen, bitmap, 0, IconSize, pixels, ref header, 0) != IconSize)
-                return null;
-            var image = BitmapSource.Create(IconSize, IconSize, 96, 96, PixelFormats.Pbgra32, null, pixels, IconSize * 4);
-            image.Freeze();
-            return image;
-        }
-        finally
-        {
-            ReleaseDC(IntPtr.Zero, screen);
-            DeleteObject(bitmap);
-        }
-    }
-
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private struct PropertyKey
     {
@@ -87,14 +61,6 @@ internal static class StoreApp
         private readonly ushort _reserved1, _reserved2, _reserved3;
         public IntPtr Pointer;
         private readonly IntPtr _rest;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BitmapHeader
-    {
-        public int Size, Width, Height;
-        public short Planes, BitCount;
-        public int Compression, ImageSize, XPerMeter, YPerMeter, ColorsUsed, ColorsImportant;
     }
 
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -113,19 +79,8 @@ internal static class StoreApp
         [PreserveSig] int GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string name);
     }
 
-    [ComImport, Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellItemImageFactory
-    {
-        [PreserveSig] int GetImage(Native.SIZE size, int flags, out IntPtr bitmap);
-    }
-
     [DllImport("shell32.dll")] private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid wanted, out IPropertyStore store);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHCreateItemFromParsingName(string path, IntPtr context, ref Guid wanted, [MarshalAs(UnmanagedType.Interface)] out object item);
+    internal static extern int SHCreateItemFromParsingName(string path, IntPtr context, ref Guid wanted, [MarshalAs(UnmanagedType.Interface)] out object item);
     [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PropVariant value);
-    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr handle);
-    [DllImport("gdi32.dll")]
-    private static extern int GetDIBits(IntPtr dc, IntPtr bitmap, uint start, uint lines, byte[] pixels, ref BitmapHeader header, uint usage);
 }

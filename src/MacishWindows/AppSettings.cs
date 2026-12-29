@@ -18,8 +18,8 @@ public enum GlassLook { Glass, Frosted }
 /// <summary>Where the sound control is: the gap to the top right corner of a monitor, in pixels.</summary>
 public sealed record SoundPlace(string Monitor, int Right, int Top);
 
-/// <summary>The part of the wallpaper that opens the sound control, as fractions of its monitor.</summary>
-public sealed record SoundHome(string Monitor, double X, double Y, double Width, double Height)
+/// <summary>A part of the wallpaper that opens something, as fractions of its monitor.</summary>
+public sealed record WallpaperHome(string Monitor, double X, double Y, double Width, double Height)
 {
     /// <summary>In pixels. Null if the monitor isn't connected.</summary>
     internal Native.RECT? Find()
@@ -36,13 +36,13 @@ public sealed record SoundHome(string Monitor, double X, double Y, double Width,
         };
     }
 
-    internal static SoundHome From(Native.RECT box)
+    internal static WallpaperHome From(Native.RECT box)
     {
         IntPtr monitor = Native.MonitorFromRect(ref box, Native.MONITOR_DEFAULTTONEAREST);
         Native.RECT area = Native.GetMonitorInfo(monitor).Monitor;
         double left = Math.Max(box.Left, area.Left), top = Math.Max(box.Top, area.Top);
         double right = Math.Min(box.Right, area.Right), bottom = Math.Min(box.Bottom, area.Bottom);
-        return new SoundHome(Native.GetMonitorId(monitor), (left - area.Left) / area.Width, (top - area.Top) / area.Height,
+        return new WallpaperHome(Native.GetMonitorId(monitor), (left - area.Left) / area.Width, (top - area.Top) / area.Height,
             (right - left) / area.Width, (bottom - top) / area.Height);
     }
 }
@@ -75,7 +75,7 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _soundControl = true;
     private GlassLook _soundLook = GlassLook.Glass;
     private SoundPlace? _soundPlace, _soundOpenPlace;
-    private SoundHome? _soundHome;
+    private WallpaperHome? _soundHome;
     private bool _soundHidden;
     private bool _clickWallpaper = true;
     private bool _clickWallpaperAllMonitors;
@@ -153,7 +153,7 @@ public sealed class AppSettings : INotifyPropertyChanged
 
     /// <summary>Whether it stays hidden until its home is clicked.</summary>
     public bool SoundHidden { get => _soundHidden; set => Set(ref _soundHidden, value); }
-    public SoundHome? SoundHome { get => _soundHome; set => Set(ref _soundHome, value); }
+    public WallpaperHome? SoundHome { get => _soundHome; set => Set(ref _soundHome, value); }
 
     /// <summary>Where it opens, if it's been moved away from its home.</summary>
     public SoundPlace? SoundOpenPlace { get => _soundOpenPlace; set => Set(ref _soundOpenPlace, value); }
@@ -172,6 +172,56 @@ public sealed class AppSettings : INotifyPropertyChanged
         SoundOutputsShown[output.Id] = shown;
         Save();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SoundOutputsShown)));
+    }
+
+    /// <summary>At most one for each folder.</summary>
+    public List<Shelf> Shelves { get; init; } = new();
+
+    /// <summary>Adds a group of apps, or moves it to another part of the wallpaper.</summary>
+    public void PutShelf(string folder, WallpaperHome home)
+    {
+        int index = Shelves.FindIndex(shelf => shelf.Folder == folder);
+        if (index < 0)
+            Shelves.Add(new Shelf(folder, home));
+        else
+            Shelves[index] = Shelves[index] with { Home = home };
+        OnShelvesChanged();
+    }
+
+    public void RemoveShelf(string folder)
+    {
+        Shelves.RemoveAll(shelf => shelf.Folder == folder);
+        OnShelvesChanged();
+    }
+
+    /// <summary>Shows a shortcut in one group, or in none.</summary>
+    public void PutShortcut(string path, string? folder)
+    {
+        foreach (Shelf shelf in Shelves)
+        {
+            shelf.Extras.Remove(path);
+            if (shelf.Folder == folder)
+                shelf.Extras.Add(path);
+        }
+        OnShelvesChanged();
+    }
+
+    private void OnShelvesChanged()
+    {
+        Save();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Shelves)));
+    }
+
+    /// <summary>Kept by Windows instead of in our file, so it always shows the real state.</summary>
+    [JsonIgnore]
+    public bool HideDesktopIcons
+    {
+        get => DesktopIcons.AreHidden;
+        set
+        {
+            DesktopIcons.AreHidden = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HideDesktopIcons)));
+        }
     }
 
     /// <summary>By <see cref="Native.GetMonitorId"/>. Monitors that aren't connected keep their settings.</summary>

@@ -43,5 +43,63 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Around the glass. Goes under everything else, and sticks out by 18 on each side. -->
+        <Style x:Key="GlassShadow" TargetType="ContentControl">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Margin" Value="-18" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <Border Margin="18" CornerRadius="28" Background="Black" Opacity="0.35">
+                            <Border.Effect>
+                                <BlurEffect Radius="16" />
+                            </Border.Effect>
+                            <Border.RenderTransform>
+                                <TranslateTransform Y="3" />
+                            </Border.RenderTransform>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Light catches the top left and bottom right edges. -->
+        <Style x:Key="GlassEdge" TargetType="ContentControl">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <Grid>
+                            <Border CornerRadius="28" BorderThickness="1.2">
+                                <Border.BorderBrush>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#D0FFFFFF" Offset="0" />
+                                        <GradientStop Color="#40FFFFFF" Offset="0.3" />
+                                        <GradientStop Color="#28FFFFFF" Offset="0.7" />
+                                        <GradientStop Color="#A0FFFFFF" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.BorderBrush>
+                            </Border>
+                            <Border Margin="1.2" CornerRadius="27" BorderThickness="3">
+                                <Border.BorderBrush>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#38FFFFFF" Offset="0" />
+                                        <GradientStop Color="#00FFFFFF" Offset="0.4" />
+                                        <GradientStop Color="#00FFFFFF" Offset="0.75" />
+                                        <GradientStop Color="#20FFFFFF" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.BorderBrush>
+                                <Border.Effect>
+                                    <BlurEffect Radius="3" />
+                                </Border.Effect>
+                            </Border>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Application.Resources>
 </Application>

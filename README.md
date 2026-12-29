@@ -45,6 +45,17 @@ Settings > Sound has a clear or frosted look, and which outputs to switch betwee
 
 If your speakers and headphones share one sound card and show up as a single output, look in its own app for an option to split the front and back ports. In Realtek Audio Console, it's under Device advanced settings.
 
+### Apps on your wallpaper
+
+Open a folder of apps or games from a spot on your wallpaper, such as a logo. Click the spot and a glass panel opens above it. Click an app to start it, or anywhere else to close the panel.
+
+1. Open Settings > Apps and click **Add group**.
+2. Pick a folder on your desktop, or any other folder.
+3. Draw a box around a spot on your wallpaper.
+
+Shortcuts that are loose on your desktop can show up in a group too. Pick one for each in the same place. They aren't moved.
+
+To clear your desktop, turn on **Hide desktop icons**. It's the same as right-clicking the desktop and turning off View > Show desktop icons, so it stays that way if you quit the app.
 ## Setup
 
 1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download).
@@ -73,6 +84,7 @@ Click the tray icon to open them.
 | Placement | Saved spots for your apps |
 | Animation | Speeds |
 | Sound | The sound control's look and position, and its outputs |
+| Apps | Groups of apps on your wallpaper, and hiding desktop icons |
 | General | Start with Windows, wallpaper clicks, screenshots |
 
 ## The older script
