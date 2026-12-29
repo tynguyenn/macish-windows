@@ -19,6 +19,7 @@ public partial class App : Application
     private ScreenshotWatcher? _screenshots;
     private ScreenshotShortcut? _shortcut;
     private SoundWidget? _sound;
+    private bool _closedSound; // By the mouse button that was just pressed.
     private readonly Dictionary<IntPtr, SidebarWindow> _sidebars = new(); // One per monitor.
 
     protected override void OnStartup(StartupEventArgs e)
@@ -60,7 +61,12 @@ public partial class App : Application
         _ = new WindowPlacer(_settings, _drags);
         UpdateSidebars();
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
-        _settings.PropertyChanged += (_, _) => UpdateWatchers();
+        _settings.PropertyChanged += (_, change) =>
+        {
+            UpdateWatchers();
+            if (change.PropertyName == nameof(AppSettings.SoundHidden) && _settings.SoundHidden && _settings.SoundHome is null)
+                Dispatcher.BeginInvoke(ChooseSoundHome); // It needs a home to open from.
+        };
         UpdateWatchers();
     }
 
@@ -111,21 +117,52 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Only watches the mouse while the setting is on.</summary>
+    /// <summary>Only watches the mouse while a setting needs it.</summary>
     private void UpdateWallpaperWatcher()
     {
-        if (_settings.ClickWallpaper == _wallpaper is not null)
+        bool needed = _settings.ClickWallpaper || (_settings.SoundControl && _settings.OpensSoundFromHome);
+        if (needed == _wallpaper is not null)
             return;
         _wallpaper?.Dispose();
         _wallpaper = null;
-        if (!_settings.ClickWallpaper)
+        if (!needed)
             return;
         _wallpaper = new WallpaperClickWatcher();
-        _wallpaper.Clicked += point =>
+        _wallpaper.Pressed += OnPressed;
+        _wallpaper.Clicked += OnWallpaperClicked;
+    }
+
+    private void OnPressed(Native.POINT point) => _closedSound = _sound is not null && _sound.CloseFrom(point);
+
+    private void OnWallpaperClicked(Native.POINT point)
+    {
+        if (_closedSound)
+            return; // That's all this click was for.
+        if (_sound is not null && _sound.IsHome(point))
+            _sound.Open();
+        else if (_settings.ClickWallpaper
+            && _sidebars.TryGetValue(Native.MonitorFromPoint(point, Native.MONITOR_DEFAULTTONEAREST), out SidebarWindow? sidebar))
+            ToggleDesktop(sidebar);
+    }
+
+    /// <summary>Lets the user pick the part of the wallpaper that opens the sound control.</summary>
+    internal void ChooseSoundHome()
+    {
+        var picker = new HomePicker();
+        picker.Picked += box =>
         {
-            if (_sidebars.TryGetValue(Native.MonitorFromPoint(point, Native.MONITOR_DEFAULTTONEAREST), out SidebarWindow? sidebar))
-                ToggleDesktop(sidebar);
+            _settings.SoundOpenPlace = null;
+            _settings.SoundHome = SoundHome.From(box);
+            _settings.SoundHidden = true;
+            _sound?.Open(); // To show where it will be.
         };
+        picker.Closed += (_, _) =>
+        {
+            if (_settings.SoundHome is null)
+                _settings.SoundHidden = false;
+        };
+        picker.Show();
+        picker.Activate();
     }
 
     /// <summary>Opens a window at a place on screen, taking it out of its sidebar if it's in one.</summary>

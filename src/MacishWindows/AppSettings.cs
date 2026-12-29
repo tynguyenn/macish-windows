@@ -18,6 +18,35 @@ public enum GlassLook { Glass, Frosted }
 /// <summary>Where the sound control is: the gap to the top right corner of a monitor, in pixels.</summary>
 public sealed record SoundPlace(string Monitor, int Right, int Top);
 
+/// <summary>The part of the wallpaper that opens the sound control, as fractions of its monitor.</summary>
+public sealed record SoundHome(string Monitor, double X, double Y, double Width, double Height)
+{
+    /// <summary>In pixels. Null if the monitor isn't connected.</summary>
+    internal Native.RECT? Find()
+    {
+        IntPtr monitor = Native.GetMonitors().Find(monitor => Native.GetMonitorId(monitor) == Monitor);
+        if (monitor == IntPtr.Zero)
+            return null;
+        Native.RECT area = Native.GetMonitorInfo(monitor).Monitor;
+        int left = area.Left + (int)Math.Round(X * area.Width), top = area.Top + (int)Math.Round(Y * area.Height);
+        return new Native.RECT
+        {
+            Left = left, Top = top,
+            Right = left + (int)Math.Round(Width * area.Width), Bottom = top + (int)Math.Round(Height * area.Height),
+        };
+    }
+
+    internal static SoundHome From(Native.RECT box)
+    {
+        IntPtr monitor = Native.MonitorFromRect(ref box, Native.MONITOR_DEFAULTTONEAREST);
+        Native.RECT area = Native.GetMonitorInfo(monitor).Monitor;
+        double left = Math.Max(box.Left, area.Left), top = Math.Max(box.Top, area.Top);
+        double right = Math.Min(box.Right, area.Right), bottom = Math.Min(box.Bottom, area.Bottom);
+        return new SoundHome(Native.GetMonitorId(monitor), (left - area.Left) / area.Width, (top - area.Top) / area.Height,
+            (right - left) / area.Width, (bottom - top) / area.Height);
+    }
+}
+
 /// <summary>The user's choices. Every change is saved right away and announced through PropertyChanged.</summary>
 public sealed class AppSettings : INotifyPropertyChanged
 {
@@ -45,7 +74,9 @@ public sealed class AppSettings : INotifyPropertyChanged
     private double _iconScale = 1, _tilt = 1, _edgePadding = 12, _dropDistance = 80, _holdDistance = 1.25;
     private bool _soundControl = true;
     private GlassLook _soundLook = GlassLook.Glass;
-    private SoundPlace? _soundPlace;
+    private SoundPlace? _soundPlace, _soundOpenPlace;
+    private SoundHome? _soundHome;
+    private bool _soundHidden;
     private bool _clickWallpaper = true;
     private bool _clickWallpaperAllMonitors;
     private SidebarBackground _background = SidebarBackground.Clear;
@@ -119,6 +150,17 @@ public sealed class AppSettings : INotifyPropertyChanged
 
     /// <summary>Null until it's been moved.</summary>
     public SoundPlace? SoundPlace { get => _soundPlace; set => Set(ref _soundPlace, value); }
+
+    /// <summary>Whether it stays hidden until its home is clicked.</summary>
+    public bool SoundHidden { get => _soundHidden; set => Set(ref _soundHidden, value); }
+    public SoundHome? SoundHome { get => _soundHome; set => Set(ref _soundHome, value); }
+
+    /// <summary>Where it opens, if it's been moved away from its home.</summary>
+    public SoundPlace? SoundOpenPlace { get => _soundOpenPlace; set => Set(ref _soundOpenPlace, value); }
+
+    /// <summary>Whether <see cref="SoundHidden"/> is on and there's a home to open it from.</summary>
+    [JsonIgnore]
+    public bool OpensSoundFromHome => SoundHidden && SoundHome is not null;
 
     /// <summary>Which outputs the user chose to show or hide there. The others follow <see cref="SoundOutput.IsUsual"/>.</summary>
     public Dictionary<string, bool> SoundOutputsShown { get; init; } = new();

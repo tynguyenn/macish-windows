@@ -8,7 +8,7 @@ namespace MacishWindows;
 /// <summary>
 /// A piece of glass lying on the desktop. It draws a live copy of the desktop, moving wallpapers included,
 /// and either bends it at the edges like a lens or blurs it. It only ever shows the desktop, so it has to
-/// stay below other windows. Goes behind the window with the controls.
+/// stay below other windows, or be a popup. Goes behind the window with the controls.
 /// </summary>
 internal sealed unsafe class GlassPane : Forms.NativeWindow, IDisposable
 {
@@ -29,7 +29,9 @@ internal sealed unsafe class GlassPane : Forms.NativeWindow, IDisposable
     private readonly List<(IntPtr Holder, IntPtr Thumbnail, float ScaleX, float ScaleY)> _copies = new();
     private Native.RECT _place, _desktopPlace;
     private float _radius;
-    private bool _frosted;
+    private GlassLook? _look;
+    private IntPtr _fade;
+    private float _opacity = 1;
 
     private GlassPane(IntPtr desktop, IntPtr device)
     {
@@ -67,16 +69,17 @@ internal sealed unsafe class GlassPane : Forms.NativeWindow, IDisposable
 
     /// <param name="behind">The window to stay right behind.</param>
     /// <param name="radius">Of the corners, in pixels.</param>
-    public void Place(IntPtr behind, Native.RECT place, float radius, bool frosted)
+    /// <param name="look">Null for a plain copy of the desktop.</param>
+    public void Place(IntPtr behind, Native.RECT place, float radius, GlassLook? look)
     {
         Native.GetWindowRect(_desktop, out Native.RECT desktop);
-        bool sameShape = place.Width == _place.Width && place.Height == _place.Height && radius == _radius && frosted == _frosted
+        bool sameShape = place.Width == _place.Width && place.Height == _place.Height && radius == _radius && look == _look
             && desktop.Width == _desktopPlace.Width && desktop.Height == _desktopPlace.Height;
         bool moved = !place.Equals(_place) || !desktop.Equals(_desktopPlace);
         _place = place;
         _desktopPlace = desktop;
         _radius = radius;
-        _frosted = frosted;
+        _look = look;
         if (!sameShape)
             Draw();
         else if (moved)
@@ -84,12 +87,29 @@ internal sealed unsafe class GlassPane : Forms.NativeWindow, IDisposable
         Native.SetWindowPos(Handle, behind, place.Left, place.Top, place.Width, place.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
     }
 
+    /// <param name="opacity">From 0 to 1.</param>
+    public void SetOpacity(double opacity)
+    {
+        _opacity = (float)opacity;
+        ApplyOpacity();
+        Commit();
+    }
+
+    private void ApplyOpacity()
+    {
+        if (_fade != IntPtr.Zero)
+            ((delegate* unmanaged<IntPtr, float, int>)LiveCanvas.Method(_fade, 4))(_fade, _opacity);
+    }
+
+    private void Commit() => ((delegate* unmanaged<IntPtr, int>)LiveCanvas.Method(_device, 3))(_device);
+
     public void Hide() =>
         Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
             Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_HIDEWINDOW);
 
     public void Dispose()
     {
+        _fade = IntPtr.Zero;
         Clear();
         LiveCanvas.Release(ref _target);
         LiveCanvas.Release(ref _device);
@@ -127,11 +147,19 @@ internal sealed unsafe class GlassPane : Forms.NativeWindow, IDisposable
         float width = _place.Width, height = _place.Height;
         IntPtr pane = CreateVisual();
         SetClip(pane, 0, 0, width, height, _radius);
+        _fade = Create(_device, 21);
+        ApplyOpacity();
+        ((delegate* unmanaged<IntPtr, IntPtr, int>)LiveCanvas.Method(pane, 10))(pane, _fade); // SetEffect
         IntPtr blurred = CreateVisual();
-        SetBlur(blurred, _frosted ? FrostBlur : GlassBlur);
+        if (_look is not null)
+            SetBlur(blurred, _look == GlassLook.Frosted ? FrostBlur : GlassBlur);
         Add(pane, blurred);
 
-        if (_frosted)
+        if (_look is null)
+        {
+            AddDesktop(blurred, 1, 1);
+        }
+        else if (_look == GlassLook.Frosted)
         {
             // Some more all around, or the blur would fade out at the edges.
             const float extra = FrostBlur * 3;
@@ -187,7 +215,7 @@ internal sealed unsafe class GlassPane : Forms.NativeWindow, IDisposable
     private void LineUp()
     {
         // Only the part behind the glass. Copying the whole desktop this many times would keep the graphics card busy.
-        int extra = _frosted ? (int)(FrostBlur * 3) : (int)(GlassBlur * 3) + 1;
+        int extra = _look == GlassLook.Frosted ? (int)(FrostBlur * 3) : (int)(GlassBlur * 3) + 1;
         var part = new Native.RECT
         {
             Left = Math.Max(_place.Left - _desktopPlace.Left - extra, 0),
@@ -215,7 +243,7 @@ internal sealed unsafe class GlassPane : Forms.NativeWindow, IDisposable
             matrix[5] = middleY + (top - middleY) * scaleY;
             ((delegate* unmanaged<IntPtr, float*, int>)LiveCanvas.Method(holder, 8))(holder, matrix); // SetTransform
         }
-        ((delegate* unmanaged<IntPtr, int>)LiveCanvas.Method(_device, 3))(_device); // Commit
+        Commit();
     }
 
     private IntPtr CreateVisual() => Create(_device, 6);
