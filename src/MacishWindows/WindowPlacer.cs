@@ -1,13 +1,21 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace MacishWindows;
 
-/// <summary>Moves windows to their app's saved spot when they're dragged to another monitor. Ctrl skips it.</summary>
+/// <summary>
+/// Moves windows to their app's saved spot when they're dragged to another monitor, and gives them their
+/// earlier size back when they return. Ctrl skips it.
+/// </summary>
 internal sealed class WindowPlacer
 {
     private const int DelayMilliseconds = 80; // Lets Windows finish the drag, and the sidebar take the window if it was dropped there.
+
+    /// <summary>How windows were on a monitor, before they left it for a saved spot on another one.</summary>
+    private static readonly Dictionary<(IntPtr Window, IntPtr Monitor), Earlier> Before = new();
 
     private readonly AppSettings _settings;
     private readonly WindowDragWatcher _drags;
@@ -28,6 +36,38 @@ internal sealed class WindowPlacer
         if (!settings.PlaceWindows || Native.IsKeyDown(Native.VK_CONTROL) || !CanResize(hwnd) || GetApp(hwnd) is not string app)
             return null;
         return settings.FindSpot(app, Native.GetMonitorId(monitor))?.On(Native.GetMonitorInfo(monitor).Work);
+    }
+
+    /// <summary>Notes how a window was, right before it goes to a saved spot on another monitor.</summary>
+    public static void Remember(IntPtr hwnd, IntPtr monitor, Native.RECT place, bool maximized)
+    {
+        foreach (var closed in Before.Keys.Where(key => !Native.IsWindow(key.Window)).ToList())
+            Before.Remove(closed);
+        Before[(hwnd, monitor)] = new Earlier(place.Width, place.Height, maximized);
+    }
+
+    /// <summary>How a window was when it left this monitor. Null if it wasn't here, or should be left alone.</summary>
+    public static Earlier? TakeEarlier(AppSettings settings, IntPtr hwnd, IntPtr monitor)
+    {
+        if (!Before.Remove((hwnd, monitor), out Earlier earlier) || !settings.PlaceWindows || Native.IsKeyDown(Native.VK_CONTROL))
+            return null;
+        return earlier;
+    }
+
+    /// <summary>Changes a window's size around the mouse, and keeps it on the monitor.</summary>
+    public static Native.RECT Resize(Native.RECT place, Earlier size, Native.POINT mouse, IntPtr monitor)
+    {
+        Native.RECT work = Native.GetMonitorInfo(monitor).Work;
+        double held = Math.Clamp((mouse.X - place.Left) / (double)Math.Max(place.Width, 1), 0, 1);
+        int left = mouse.X - (int)Math.Round(held * size.Width);
+        var resized = new Native.RECT
+        {
+            Left = Math.Max(Math.Min(left, work.Right - size.Width), work.Left),
+            Top = Math.Max(Math.Min(place.Top, work.Bottom - size.Height), work.Top),
+        };
+        resized.Right = resized.Left + size.Width;
+        resized.Bottom = resized.Top + size.Height;
+        return resized;
     }
 
     /// <summary>The spot a window is in now.</summary>
@@ -87,15 +127,40 @@ internal sealed class WindowPlacer
         if (!_drags.IsMoving || _drags.IsShrunk || !WindowTracker.IsAppWindow(hwnd))
             return; // Resized, or let go at a sidebar.
         IntPtr monitor = Native.MonitorFromWindow(hwnd, Native.MONITOR_DEFAULTTONEAREST);
-        if (monitor == from || FindPlace(_settings, hwnd, monitor) is not Native.RECT place)
+        if (monitor == from || SpotEditor.Window == hwnd)
+            return;
+        Native.GetCursorPos(out Native.POINT mouse);
+        Native.RECT startPlace = _drags.StartBounds;
+        bool startedMaximized = _drags.StartedMaximized;
+        Native.RECT? spot = FindPlace(_settings, hwnd, monitor);
+        Earlier? earlier = TakeEarlier(_settings, hwnd, monitor);
+        if (spot is null && earlier is null)
             return;
 
         await Task.Delay(DelayMilliseconds);
         if (!Native.IsWindow(hwnd) || Native.IsIconic(hwnd) || _drags.Window == hwnd)
             return;
-        if (Native.GetPlacement(hwnd).ShowCmd == Native.SW_SHOWMAXIMIZED) // Dropped at the top of the screen.
-            Native.ShowWindowAsync(hwnd, Native.SW_RESTORE);
+        bool maximized = Native.GetPlacement(hwnd).ShowCmd == Native.SW_SHOWMAXIMIZED; // Dropped at the top of the screen.
+        if (spot is Native.RECT place)
+        {
+            Remember(hwnd, from, startPlace, startedMaximized);
+            if (maximized)
+                Native.ShowWindowAsync(hwnd, Native.SW_RESTORE);
+            MoveTo(hwnd, place);
+        }
+        else if (earlier is Earlier size && !maximized)
+        {
+            Native.GetWindowRect(hwnd, out Native.RECT now);
+            MoveTo(hwnd, Resize(now, size, mouse, monitor));
+            if (size.Maximized)
+                Native.ShowWindowAsync(hwnd, Native.SW_SHOWMAXIMIZED);
+        }
+    }
+
+    private static void MoveTo(IntPtr hwnd, Native.RECT place) =>
         Native.SetWindowPos(hwnd, IntPtr.Zero, place.Left, place.Top, place.Width, place.Height,
             Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_ASYNCWINDOWPOS);
-    }
+
+    /// <summary>A window's size when it isn't maximized, and whether it was.</summary>
+    public readonly record struct Earlier(int Width, int Height, bool Maximized);
 }

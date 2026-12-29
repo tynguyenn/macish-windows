@@ -124,7 +124,11 @@ public partial class SpotEditor : Window
         if (!SaveButton.IsEnabled)
             return;
         if (WindowPlacer.Measure(_app.Window, _app.Name) is AppSpot spot)
+        {
             _settings.RememberSpot(spot);
+            if (_startMonitor != _monitor)
+                WindowPlacer.Remember(_app.Window, _startMonitor, _startPlace, _startMaximized);
+        }
         Close();
     }
 

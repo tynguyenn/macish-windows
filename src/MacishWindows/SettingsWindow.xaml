@@ -401,7 +401,7 @@
                 <StackPanel Visibility="Collapsed">
                     <TextBlock Style="{StaticResource PageTitle}" Text="Placement" />
                     <Border Style="{StaticResource Group}">
-                        <HeaderedContentControl Style="{StaticResource Row}" Header="Place windows for me" Tag="Drag a window to another monitor and it goes to its saved spot there. Hold Ctrl to skip.">
+                        <HeaderedContentControl Style="{StaticResource Row}" Header="Place windows for me" Tag="Drag a window to another monitor and it goes to its saved spot there. Drag it back and it gets its old size. Hold Ctrl to skip.">
                             <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding PlaceWindows}" AutomationProperties.Name="Place windows for me" />
                         </HeaderedContentControl>
                     </Border>
