@@ -164,7 +164,7 @@ internal sealed unsafe class LiveCopy : IDisposable
     {
         if (_visual == IntPtr.Zero)
         {
-            SetProperties(Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE, place.Bounds, default);
+            SetProperties(Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE, place.Bounds);
             IsShown = true;
             return;
         }
@@ -174,8 +174,8 @@ internal sealed unsafe class LiveCopy : IDisposable
         {
             _size = size;
             _source = source;
-            SetProperties(Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_RECTSOURCE | Native.DWM_TNP_VISIBLE | Tiltable,
-                new Native.RECT { Right = size.Width, Bottom = size.Height }, new Native.RECT { Right = source.Width, Bottom = source.Height });
+            SetProperties(Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE | Tiltable,
+                new Native.RECT { Right = size.Width, Bottom = size.Height });
         }
         Span<float> matrix = stackalloc float[16];
         FillMatrix(matrix, size.Width, size.Height, place);
@@ -195,7 +195,7 @@ internal sealed unsafe class LiveCopy : IDisposable
             return;
         IsShown = false;
         if (_visual == IntPtr.Zero)
-            SetProperties(Native.DWM_TNP_VISIBLE, default, default, visible: false);
+            SetProperties(Native.DWM_TNP_VISIBLE, default, visible: false);
         else
             _canvas.Arrange();
     }
@@ -211,9 +211,9 @@ internal sealed unsafe class LiveCopy : IDisposable
         LiveCanvas.Release(ref _visual);
     }
 
-    private void SetProperties(uint flags, Native.RECT destination, Native.RECT source, bool visible = true)
+    private void SetProperties(uint flags, Native.RECT destination, bool visible = true)
     {
-        var properties = new Native.THUMBNAIL_PROPERTIES { Flags = flags, Destination = destination, Source = source, Visible = visible };
+        var properties = new Native.THUMBNAIL_PROPERTIES { Flags = flags, Destination = destination, Visible = visible };
         Native.DwmUpdateThumbnailProperties(_thumbnail, ref properties);
     }
 

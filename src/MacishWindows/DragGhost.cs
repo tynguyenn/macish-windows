@@ -17,6 +17,10 @@ internal sealed class DragGhost : Window
     private const double SettleMilliseconds = 45; // How quickly it shifts when the mouse should hold another corner.
     private const double CornerPadding = 120;     // From each edge to the mouse: 1.25 inches, clear of the close button.
     private const int AppearMilliseconds = 50;    // The card stays until the copy is surely on screen.
+    private const double LandMilliseconds = 140;  // To its final place, if it wasn't there yet when dropped.
+    private const int RestoreMilliseconds = 280;  // How long Windows' own animation takes, which stays hidden.
+    private const int LongestMilliseconds = 1200; // Stop waiting for an app that doesn't open.
+    private const int CoverMilliseconds = 100;    // The picture stays on top while the real window redraws.
     private const double MaximizedScale = 0.5; // A full-screen copy would hide everything else.
 
     private readonly IntPtr _source;
@@ -34,7 +38,13 @@ internal sealed class DragGhost : Window
     private Native.SIZE _fullSize;
     private double _growth; // 0 = card-sized, 1 = full size.
     private readonly Stopwatch _sincePlaced = new();
-    private bool _dropped, _shown;
+    private bool _shown;
+    private Quad _place;
+    private Quad _landFrom, _landTo;
+    private readonly Stopwatch _landClock = new();
+    private Action? _open; // Only while landing.
+    private WindowVeil? _veil;
+    private StillPicture? _picture;
 
     /// <param name="card">How big the copy is over the sidebar.</param>
     /// <param name="held">Where the window or its preview is on screen now.</param>
@@ -74,9 +84,9 @@ internal sealed class DragGhost : Window
     public event Action? FullSize;
 
     /// <summary>
-    /// Where the window should open if dropped now, so that it lands exactly under its copy.
+    /// Where the window should open if dropped now, and the part of that which is visible.
     /// </summary>
-    public Native.RECT GetDropBounds(Native.POINT mouse)
+    public (Native.RECT Window, Native.RECT Visible) GetDropBounds(Native.POINT mouse)
     {
         Native.WINDOWPLACEMENT placement = Native.GetPlacement(_source);
         int width = placement.NormalPosition.Width, height = placement.NormalPosition.Height;
@@ -96,7 +106,11 @@ internal sealed class DragGhost : Window
         bounds.Top = Math.Max(bounds.Top, work.Top);
         bounds.Right = bounds.Left + width;
         bounds.Bottom = bounds.Top + height;
-        return bounds;
+        Native.RECT visible = bounds;
+        visible.Left += border;
+        visible.Right -= border;
+        visible.Bottom -= border;
+        return (bounds, visible);
     }
 
     /// <summary>How far the mouse should be from the top left corner of a full-sized window.</summary>
@@ -117,12 +131,64 @@ internal sealed class DragGhost : Window
         return new Vector(x, y);
     }
 
-    /// <summary>Stays put for a moment, to cover the real window while it opens underneath.</summary>
-    public async void CloseAfterDrop()
+    /// <summary>
+    /// Goes to the place where the window will open, then opens it there and closes. The window itself
+    /// stays hidden until it's ready, because many apps are black for a moment.
+    /// </summary>
+    public void Land(Native.RECT target, Action open)
     {
-        _dropped = true;
-        await System.Threading.Tasks.Task.Delay(300);
+        _open = open;
+        _landFrom = _place;
+        _landTo = Quad.From(target);
+        _growth = 1;
+        _landClock.Start();
+        if (_copy is null || !_shown)
+            LandNow();
+    }
+
+    /// <summary>Opens the window right away, such as when another drag begins.</summary>
+    public void LandNow()
+    {
+        if (_open is not Action open)
+            return;
+        _open = null;
+        CompositionTarget.Rendering -= OnFrame;
+        if (_copy is not null)
+        {
+            DrawCopy(_landTo);
+            Freeze();
+            if (!Native.IsHungAppWindow(_source)) // Hiding a frozen app's window would freeze us too.
+                _veil = WindowVeil.TryCreate(_source);
+        }
+        open();
+        CloseWhenReady();
+    }
+
+    private async void CloseWhenReady()
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < RestoreMilliseconds
+            || (Native.IsIconic(_source) && clock.ElapsedMilliseconds < LongestMilliseconds))
+            await System.Threading.Tasks.Task.Delay(20);
+        _veil?.Dispose();
+        await System.Threading.Tasks.Task.Delay(CoverMilliseconds);
         Close();
+    }
+
+    /// <summary>Swaps the live copy for a still picture of it, which can't turn black while the app opens.</summary>
+    private void Freeze()
+    {
+        Native.DwmFlush(); // Have the copy at its final place first.
+        Native.DwmFlush();
+        _picture = StillPicture.Take(_landTo.Bounds);
+        if (_picture is null)
+            return; // Keep the live copy.
+        Native.DwmFlush();
+        Native.DwmFlush();
+        _copy?.Hide();
+        _smallCopy?.Hide();
+        _canvas?.Commit();
+        Native.DwmFlush();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -158,6 +224,8 @@ internal sealed class DragGhost : Window
     {
         base.OnClosed(e);
         CompositionTarget.Rendering -= OnFrame;
+        _veil?.Dispose(); // Or the window would stay invisible.
+        _picture?.Dispose();
         _canvas?.Dispose();
     }
 
@@ -165,8 +233,16 @@ internal sealed class DragGhost : Window
     {
         double milliseconds = _clock.Elapsed.TotalMilliseconds, step = milliseconds / GrowMilliseconds;
         _clock.Restart();
-        if (_dropped)
+        if (_open is not null)
+        {
+            bool isThere = (_landFrom.TopLeft - _landTo.TopLeft).Length < 2 && (_landFrom.BottomRight - _landTo.BottomRight).Length < 2;
+            double progress = isThere ? 1 : Math.Min(_landClock.Elapsed.TotalMilliseconds / LandMilliseconds, 1);
+            if (progress == 1)
+                LandNow();
+            else
+                DrawCopy(Quad.Between(_landFrom, _landTo, 1 - Math.Pow(1 - progress, 3)));
             return;
+        }
 
         Native.GetCursorPos(out Native.POINT mouse);
         bool overSidebar = _isOverSidebar(mouse);
@@ -187,6 +263,7 @@ internal sealed class DragGhost : Window
         // Tilted like a card in the sidebar, and flat once it's full-sized.
         var flat = new Native.RECT { Left = x, Top = y, Right = x + width, Bottom = y + height };
         Quad place = Quad.Between(_lean(flat), Quad.From(flat), eased);
+        _place = place;
         if (_copy is null)
             PlaceWindow(place.Bounds); // Just an icon.
         else
