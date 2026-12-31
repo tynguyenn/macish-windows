@@ -56,6 +56,7 @@ internal sealed unsafe class LiveCanvas : IDisposable
     /// <summary>Adds a hidden copy. Returns null if the window can't be copied.</summary>
     public LiveCopy? Add(IntPtr source)
     {
+        source = GameWatcher.FindSource(source);
         LiveCopy? copy = LiveCopy.Create(this, _host, _root == IntPtr.Zero ? IntPtr.Zero : s_device, source);
         if (copy is not null)
             _copies.Add(copy);

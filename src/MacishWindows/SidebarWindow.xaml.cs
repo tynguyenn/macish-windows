@@ -21,6 +21,7 @@ public partial class SidebarWindow : Window
     private const double NameHeight = 18;
     private const int LingerMilliseconds = 900;   // Time to get back after the mouse slips off.
     private const int PreviewMilliseconds = 2500; // Shows the result of a settings change.
+    private const int StepAsideMilliseconds = 3000; // Time for a game to take over the screen.
     private const double PreviewWidth = 168, PreviewHeight = 104;
     private const double Leaning = 0.16;          // How far previews normally shrink toward the middle of the screen, from 0 to 1.
     private static readonly TimeSpan MouseInterval = TimeSpan.FromMilliseconds(60), DragInterval = TimeSpan.FromMilliseconds(15);
@@ -47,6 +48,7 @@ public partial class SidebarWindow : Window
     private bool _edgeShared;    // Whether a taskbar or another monitor is past that edge.
     private int _edgeWidth = 1;  // How close to the edge, in pixels, the mouse has to get.
     private long _stayOutUntil;  // Compared with Environment.TickCount64.
+    private long _awayUntil;     // The same. Until then, it stays hidden.
     private bool _covered, _fullscreen;
     private Card? _dragged;
     private Native.POINT _dragStart;
@@ -326,7 +328,7 @@ public partial class SidebarWindow : Window
     private bool IsForegroundFullscreen()
     {
         IntPtr foreground = Native.GetForegroundWindow();
-        return _tracker.IsStage(foreground) && Native.IsFullscreen(foreground, _monitor);
+        return (_tracker.IsStage(foreground) || GameWatcher.IsGame(foreground)) && Native.IsFullscreen(foreground, _monitor);
     }
 
     private void SyncCards()
@@ -384,6 +386,10 @@ public partial class SidebarWindow : Window
             SidebarSide.Right => mouse.X >= _strip.Right - _edgeWidth,
             _ => mouse.Y >= _strip.Bottom - _edgeWidth,
         };
+        if (!_fullscreen && IsForegroundFullscreen())
+            _fullscreen = true; // Don't wait for the next refresh.
+        if (_fullscreen && _shown > 0)
+            HideNow();
         bool isOut = _slideTo > 0;
 
         // Look more often during a drag, to notice where it's heading.
@@ -404,7 +410,7 @@ public partial class SidebarWindow : Window
         else if (!windowDrag)
             EndIncoming();
 
-        bool show = _settings.SidebarEnabled && hasUse && !_fullscreen
+        bool show = _settings.SidebarEnabled && hasUse && !_fullscreen && now >= _awayUntil
             && (now < _stayOutUntil || (!_tracker.IsDesktopShown && (_settings.AlwaysVisible || !_covered)));
         if (show != isOut)
             SlideTo(show ? 1 : 0);
@@ -429,6 +435,24 @@ public partial class SidebarWindow : Window
         _aim.Near = _settings.DropDistance;
         _aim.Update(distance / dpi, along / dpi);
         return _aim.IsCaught;
+    }
+
+    /// <summary>Makes room for a game that's about to open. It would close again if the sidebar were still in front of it.</summary>
+    private void StepAside()
+    {
+        _awayUntil = Environment.TickCount64 + StepAsideMilliseconds;
+        HideNow();
+    }
+
+    /// <summary>Hides without sliding, because a game leaves full screen when something moves in front of it.</summary>
+    private void HideNow()
+    {
+        if (_sliding)
+            CompositionTarget.Rendering -= OnSlideFrame;
+        _sliding = false;
+        _shown = _slideFrom = _slideTo = 0;
+        _stayOutUntil = 0;
+        MoveStrip();
     }
 
     private void SlideTo(double target)
@@ -485,7 +509,7 @@ public partial class SidebarWindow : Window
                 iconsY = hidden;
                 break;
         }
-        uint visibility = visible > 0 ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW;
+        uint visibility = visible > 0 ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW | Native.SWP_NOZORDER;
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, place.Left, place.Top, place.Width, place.Height, Native.SWP_NOACTIVATE | visibility);
         _icons.Place(_box, iconsX, iconsY, AlongBottom, visible > 0);
         _moving = false;
@@ -510,6 +534,11 @@ public partial class SidebarWindow : Window
     private bool StartSwap(Card card, bool join = false)
     {
         _swap?.FinishNow();
+        if (HasGame(card))
+        {
+            StepAside();
+            return false;
+        }
         List<(IntPtr, Native.RECT)> opening = card.Windows.Where(item => Native.IsIconic(item.Handle))
             .Select(item => (item.Handle, FindCard(item.Handle))).ToList(); // Back to front.
         List<IntPtr> closing = join ? [] : _tracker.StageWindows.Reverse().ToList();
@@ -543,6 +572,9 @@ public partial class SidebarWindow : Window
         _swap.Show();
         return true;
     }
+
+    /// <summary>Whether a card has a game on it. Those open by themselves, with nothing drawn over them.</summary>
+    private static bool HasGame(Card card) => card.Group.Open.Any(GameWatcher.IsGame);
 
     /// <summary>Where a window's preview is on screen. Ones without their own come from the card's front window.</summary>
     private Native.RECT FindCard(IntPtr hwnd)
@@ -698,6 +730,12 @@ public partial class SidebarWindow : Window
             EndDrag();
             if (target is not null && target != dragged)
                 _tracker.Combine(dragged.Group, target.Group);
+        }
+        else if (HasGame(dragged))
+        {
+            EndDrag(); // It takes over the screen, wherever it's dropped.
+            StepAside();
+            _tracker.AddToStage(dragged.Group);
         }
         else
         {

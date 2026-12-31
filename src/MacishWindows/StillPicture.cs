@@ -8,19 +8,19 @@ using System.Windows.Forms;
 namespace MacishWindows;
 
 /// <summary>
-/// A still picture of part of the screen, shown right where it was taken. Clicks go through it.
+/// A still picture, such as of part of the screen shown right where it was taken. Clicks go through it.
 /// It's a plain layered window because those appear at once, complete, while WPF needs a few frames.
 /// </summary>
 internal sealed class StillPicture : Form
 {
     private const int Opaque = 4; // ULW_OPAQUE
 
-    private StillPicture()
+    private StillPicture(string title)
     {
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        Text = "macish-windows picture";
+        Text = title;
     }
 
     protected override CreateParams CreateParams
@@ -41,8 +41,8 @@ internal sealed class StillPicture : Form
             using var bitmap = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
             using (Graphics graphics = Graphics.FromImage(bitmap))
                 graphics.CopyFromScreen(area.Left, area.Top, 0, 0, bitmap.Size);
-            var picture = new StillPicture();
-            if (picture.Draw(bitmap, area))
+            var picture = new StillPicture("macish-windows picture");
+            if (picture.Draw(bitmap, area.Left, area.Top, Native.HWND_TOPMOST))
                 return picture;
             picture.Dispose();
         }
@@ -52,18 +52,29 @@ internal sealed class StillPicture : Form
         return null;
     }
 
-    private bool Draw(Bitmap bitmap, Native.RECT area)
+    /// <summary>Puts a picture where nobody sees it, to show copies of. Returns null if that fails.</summary>
+    public static StillPicture? PutOutOfSight(Bitmap bitmap)
+    {
+        const int outOfSight = -32000;
+        var picture = new StillPicture("macish-windows game");
+        if (picture.Draw(bitmap, outOfSight, outOfSight, Native.HWND_BOTTOM))
+            return picture;
+        picture.Dispose();
+        return null;
+    }
+
+    private bool Draw(Bitmap bitmap, int left, int top, IntPtr order)
     {
         IntPtr image = bitmap.GetHbitmap(), canvas = CreateCompatibleDC(IntPtr.Zero);
         IntPtr before = SelectObject(canvas, image);
-        var place = new Native.POINT { X = area.Left, Y = area.Top };
-        var size = new Native.SIZE { Width = area.Width, Height = area.Height };
+        var place = new Native.POINT { X = left, Y = top };
+        var size = new Native.SIZE { Width = bitmap.Width, Height = bitmap.Height };
         var start = new Native.POINT();
         bool drawn = UpdateLayeredWindow(Handle, IntPtr.Zero, ref place, ref size, canvas, ref start, 0, IntPtr.Zero, Opaque);
         SelectObject(canvas, before);
         DeleteDC(canvas);
         DeleteObject(image);
-        return drawn && Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
+        return drawn && Native.SetWindowPos(Handle, order, 0, 0, 0, 0,
             Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
     }
 

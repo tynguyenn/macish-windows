@@ -51,7 +51,7 @@ public partial class IconLayer : Window
         Native.GetWindowRect(_hwnd, out Native.RECT current);
         if (current.Equals(strip) && Native.IsWindowVisible(_hwnd) == visible)
             return;
-        uint visibility = visible ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW;
+        uint visibility = visible ? Native.SWP_SHOWWINDOW : Native.SWP_HIDEWINDOW | Native.SWP_NOZORDER;
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, strip.Left, strip.Top, strip.Width, strip.Height, Native.SWP_NOACTIVATE | visibility);
     }
 

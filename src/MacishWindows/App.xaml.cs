@@ -16,6 +16,7 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private WindowDragWatcher? _drags;
     private WallpaperClickWatcher? _wallpaper;
+    private GameWatcher? _games;
     private ScreenshotWatcher? _screenshots;
     private ScreenshotShortcut? _shortcut;
     private SoundWidget? _sound;
@@ -60,6 +61,7 @@ public partial class App : Application
 
         _drags = new WindowDragWatcher();
         _ = new WindowPlacer(_settings, _drags);
+        _games = new GameWatcher();
         UpdateSidebars();
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
         _settings.PropertyChanged += (_, change) =>
@@ -234,6 +236,7 @@ public partial class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         foreach (SidebarWindow sidebar in _sidebars.Values)
             sidebar.Close(); // Brings back the windows it put away.
+        _games?.Dispose();
         _drags?.Dispose();
         _wallpaper?.Dispose();
         _screenshots?.Dispose();

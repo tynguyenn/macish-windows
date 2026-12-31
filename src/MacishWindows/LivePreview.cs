@@ -69,6 +69,13 @@ public sealed class LivePreview : FrameworkElement
             preview.Reposition();
     }
 
+    /// <summary>Starts a window's previews over, after what they should copy has changed.</summary>
+    public static void Renew(IntPtr source)
+    {
+        foreach (LivePreview preview in Active.FindAll(preview => preview.Source == source))
+            preview.Register();
+    }
+
     private void Register()
     {
         Unregister();

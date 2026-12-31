@@ -207,7 +207,7 @@ internal static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
     private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref int size);
 
-    public const int VK_CONTROL = 0x11;
+    public const int VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     public static bool IsKeyDown(int key) => GetAsyncKeyState(key) < 0;
 
@@ -245,6 +245,18 @@ internal static class Native
         RECT r = GetVisibleBounds(hwnd), screen = GetMonitorInfo(monitor).Monitor;
         return r.Left <= screen.Left && r.Top <= screen.Top && r.Right >= screen.Right && r.Bottom >= screen.Bottom;
     }
+
+    /// <summary>
+    /// Whether the window in use has taken over the whole screen, like many games do. A window that is just as
+    /// large as the screen does not count.
+    /// </summary>
+    public static bool IsGameFullscreen()
+    {
+        const int runningGame = 3; // QUNS_RUNNING_D3D_FULL_SCREEN
+        return SHQueryUserNotificationState(out int state) == 0 && state == runningGame;
+    }
+
+    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
 
     public static List<IntPtr> GetMonitors()
     {
